@@ -10,7 +10,7 @@ Issue and pull request numbers refer to
   files for imported packages (`npm:`, `jsr:`, bare names and HTTP(S) URLs)
   from `X-TypeScript-Types` headers, direct TypeScript URLs, or CDN
   `package.json` `types`/`exports` entries along with referenced files, and
-  caches them in Cache Storage for offline use. Failures stay silent and
+  caches them in IndexedDB for offline use. Failures stay silent and
   leave the import as `any`. See
   [The browser](https://cdp-kernel.org/docs/integration-browser#typescript-language-service)
   ([#525](https://github.com/tlockney/cdp-kernel/issues/525)).

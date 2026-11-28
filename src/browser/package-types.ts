@@ -2,15 +2,17 @@
 // the browser target (#525): discovers types from `esm.sh`'s
 // `X-TypeScript-Types` header, direct TypeScript URLs, or a CDN's
 // `package.json` (`exports` / `types` / `typings`), walks referenced
-// declaration files, keeps them in Cache Storage for offline use, and
+// declaration files, keeps them in IndexedDB for offline use, and
 // fails silently so unknown packages stay `any`. No Node imports.
 
 import type TS from "typescript";
 import { DEFAULT_CDN, resolveSpecifier } from "../../runtime/cdn.mjs";
 import { NotebookTypesCore, posixJoin } from "../notebook-types-core.ts";
 
-const CACHE_NAME = "cdp-kernel-types-v1";
-const CACHE_PREFIX = "https://cdpk-types.invalid/";
+const CACHE_DB_NAME = "cdp-kernel-types-v1";
+const CACHE_DB_VERSION = 1;
+const STORE_ENTRIES = "entries";
+const STORE_FILES = "files";
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_CLOSURE_FILES = 200;
 
@@ -195,20 +197,129 @@ function isCachedPackageEntry(value: unknown): value is CachedPackageEntry {
     value.mappings.every((m) => Array.isArray(m) && m.length === 2 && typeof m[0] === "string" && typeof m[1] === "string");
 }
 
-function entryCacheKey(resolvedUrl: string): string {
-  return `${CACHE_PREFIX}entry?url=${encodeURIComponent(resolvedUrl)}`;
-}
+class PackageTypesCache {
+  #dbPromise: Promise<IDBDatabase | null> | null = null;
 
-function fileCacheKey(fileUrl: string): string {
-  return `${CACHE_PREFIX}file?url=${encodeURIComponent(fileUrl)}`;
-}
+  #open(): Promise<IDBDatabase | null> {
+    if (this.#dbPromise !== null) return this.#dbPromise;
+    if (typeof indexedDB === "undefined") return Promise.resolve(null);
+    this.#dbPromise = new Promise<IDBDatabase | null>((resolve) => {
+      let settled = false;
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        this.#dbPromise = null;
+        resolve(null);
+      };
+      try {
+        const req = indexedDB.open(CACHE_DB_NAME, CACHE_DB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_ENTRIES)) db.createObjectStore(STORE_ENTRIES);
+          if (!db.objectStoreNames.contains(STORE_FILES)) db.createObjectStore(STORE_FILES);
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          if (settled) {
+            db.close();
+            return;
+          }
+          settled = true;
+          const reset = () => {
+            this.#dbPromise = null;
+          };
+          db.onclose = reset;
+          db.onversionchange = () => {
+            db.close();
+            reset();
+          };
+          resolve(db);
+        };
+        req.onerror = fail;
+        req.onblocked = fail;
+      } catch {
+        fail();
+      }
+    });
+    return this.#dbPromise;
+  }
 
-async function openCache(): Promise<Cache | null> {
-  try {
-    if (typeof caches === "undefined") return null;
-    return await caches.open(CACHE_NAME);
-  } catch {
-    return null;
+  async read(resolvedUrl: string): Promise<{ entry: CachedPackageEntry; texts: string[] } | null> {
+    const db = await this.#open();
+    if (db === null) return null;
+    return await new Promise((resolve) => {
+      let settled = false;
+      const finish = (value: { entry: CachedPackageEntry; texts: string[] } | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      try {
+        const tx = db.transaction([STORE_ENTRIES, STORE_FILES], "readonly");
+        tx.onerror = () => finish(null);
+        tx.onabort = () => finish(null);
+        const entriesStore = tx.objectStore(STORE_ENTRIES);
+        const filesStore = tx.objectStore(STORE_FILES);
+        const entryReq = entriesStore.get(resolvedUrl);
+        entryReq.onerror = () => finish(null);
+        entryReq.onsuccess = () => {
+          const raw: unknown = entryReq.result;
+          if (!isCachedPackageEntry(raw) || raw.files.length === 0) {
+            finish(null);
+            return;
+          }
+          const texts = new Array<string>(raw.files.length);
+          let remaining = raw.files.length;
+          for (let i = 0; i < raw.files.length; i++) {
+            const fileReq = filesStore.get(raw.files[i].url);
+            fileReq.onerror = () => finish(null);
+            fileReq.onsuccess = () => {
+              if (typeof fileReq.result !== "string") {
+                finish(null);
+                return;
+              }
+              texts[i] = fileReq.result;
+              remaining -= 1;
+              if (remaining === 0) finish({ entry: raw, texts });
+            };
+          }
+        };
+      } catch {
+        this.#dbPromise = null;
+        finish(null);
+      }
+    });
+  }
+
+  async write(
+    resolvedUrl: string,
+    manifest: CachedPackageEntry,
+    loaded: Map<string, { url: string; path: string; text: string }>,
+  ): Promise<void> {
+    const db = await this.#open();
+    if (db === null) return;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      try {
+        const tx = db.transaction([STORE_ENTRIES, STORE_FILES], "readwrite");
+        tx.oncomplete = finish;
+        tx.onerror = finish;
+        tx.onabort = finish;
+        const filesStore = tx.objectStore(STORE_FILES);
+        for (const file of loaded.values()) {
+          filesStore.put(file.text, file.url);
+        }
+        tx.objectStore(STORE_ENTRIES).put(manifest, resolvedUrl);
+      } catch {
+        this.#dbPromise = null;
+        finish();
+      }
+    });
   }
 }
 
@@ -233,7 +344,7 @@ export interface PackageTypesOptions {
 
 /**
  * Loads declaration closures for browser-target imports over HTTP and
- * persists them in Cache Storage for offline sessions (#525).
+ * persists them in IndexedDB for offline sessions (#525).
  */
 export class PackageTypesLoader {
   readonly #ts: typeof TS;
@@ -242,6 +353,7 @@ export class PackageTypesLoader {
   readonly #base: string;
   readonly #cdn: string;
   readonly #modules: ModulesMap | undefined;
+  readonly #cache = new PackageTypesCache();
   readonly #inFlight = new Map<string, Promise<void>>();
   readonly #settled = new Set<string>();
 
@@ -285,7 +397,7 @@ export class PackageTypesLoader {
   }
 
   /**
-   * Waits briefly for newly started in-flight fetches so Cache Storage hits and
+   * Waits briefly for newly started in-flight fetches so IndexedDB cache hits and
    * fast responses apply on the current request without repeatedly delaying on slow networks.
    */
   async waitBriefly(maxMs = 150): Promise<void> {
@@ -322,60 +434,26 @@ export class PackageTypesLoader {
     const entryPath = await this.#fetchClosure(entryUrl, loaded, mappings, seenUrls, signal);
     if (entryPath === null || loaded.size === 0) return;
 
-    for (const file of loaded.values()) this.#files.set(file.path, file.text);
-    this.#service.addResolvedModule(specifier, entryPath);
-    for (const [depSpec, depPath] of mappings) this.#service.addResolvedModule(depSpec, depPath);
-
-    await this.#saveToCache(resolvedUrl, {
+    // Persist before exposing types so an immediate reload or Worker shutdown
+    // after seeing typed results cannot abort the IndexedDB transaction.
+    await this.#cache.write(resolvedUrl, {
       entryPath,
       files: [...loaded.values()].map(({ url, path }) => ({ url, path })),
       mappings,
     }, loaded);
+
+    for (const file of loaded.values()) this.#files.set(file.path, file.text);
+    this.#service.addResolvedModule(specifier, entryPath);
+    for (const [depSpec, depPath] of mappings) this.#service.addResolvedModule(depSpec, depPath);
   }
 
   async #loadFromCache(specifier: string, resolvedUrl: string): Promise<boolean> {
-    const cache = await openCache();
-    if (cache === null) return false;
-    try {
-      const entryRes = await cache.match(entryCacheKey(resolvedUrl));
-      if (!entryRes?.ok) return false;
-      const raw: unknown = await entryRes.json();
-      if (!isCachedPackageEntry(raw)) return false;
-      const responses = await Promise.all(raw.files.map((f) => cache.match(fileCacheKey(f.url))));
-      if (responses.some((r) => !r?.ok)) return false;
-      const texts = await Promise.all(responses.map((r) => r!.text()));
-      raw.files.forEach((f, i) => this.#files.set(f.path, texts[i]));
-      this.#service.addResolvedModule(specifier, raw.entryPath);
-      for (const [depSpec, depPath] of raw.mappings) this.#service.addResolvedModule(depSpec, depPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async #saveToCache(
-    resolvedUrl: string,
-    manifest: CachedPackageEntry,
-    loaded: Map<string, { url: string; path: string; text: string }>,
-  ): Promise<void> {
-    const cache = await openCache();
-    if (cache === null) return;
-    try {
-      await Promise.all(
-        [...loaded.values()].map((file) =>
-          cache.put(
-            fileCacheKey(file.url),
-            new Response(file.text, { headers: { "content-type": "text/plain; charset=utf-8" } }),
-          )
-        ),
-      );
-      await cache.put(
-        entryCacheKey(resolvedUrl),
-        new Response(JSON.stringify(manifest), { headers: { "content-type": "application/json; charset=utf-8" } }),
-      );
-    } catch {
-      // Quota or private-mode Cache Storage failures stay silent.
-    }
+    const cached = await this.#cache.read(resolvedUrl);
+    if (cached === null) return false;
+    cached.entry.files.forEach((f, i) => this.#files.set(f.path, cached.texts[i]));
+    this.#service.addResolvedModule(specifier, cached.entry.entryPath);
+    for (const [depSpec, depPath] of cached.entry.mappings) this.#service.addResolvedModule(depSpec, depPath);
+    return true;
   }
 
   async #discoverEntryUrl(specifier: string, resolvedUrl: string, signal: AbortSignal): Promise<string | null> {

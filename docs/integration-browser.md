@@ -199,7 +199,7 @@ declaration files over HTTP: from `esm.sh`'s `X-TypeScript-Types`
 header, from a direct TypeScript URL, or from the package's
 `package.json` (`exports`, `types` or `typings`) on the CDN, along with
 the declaration files they reference. Loaded declarations are added as
-virtual files and stored in Cache Storage (`cdp-kernel-types-v1`) when
+virtual files and stored in IndexedDB (`cdp-kernel-types-v1`) when
 available, so previously fetched packages stay typed offline in later
 sessions. If a package has no types, or fetching fails, the failure is
 silent and the import stays `any` without reporting an error. A relative
