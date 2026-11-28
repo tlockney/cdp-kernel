@@ -6,6 +6,8 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+## 0.17.0 (2026-11-28)
+
 - The browser kernel's TypeScript language service now fetches declaration
   files for imported packages (`npm:`, `jsr:`, bare names and HTTP(S) URLs)
   from `X-TypeScript-Types` headers, direct TypeScript URLs, or CDN
