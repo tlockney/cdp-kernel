@@ -98,8 +98,9 @@ From least to most likely to change:
    the kernel in another program (`Kernel`, `parseConnectionInfo`, the
    type-stripper and transform options), and what
    `@tlockney/cdp-kernel/browser` exports for a page (`startBrowserKernel`
-   and its `preload`, `host` and `capabilities` options). This is the
-   least settled part.
+   and its `preload`, `host`, `capabilities`, `modules`, `typescript`,
+   `cdn` and `params` options, plus `CHART_MODULES` and `SQL_MODULES`).
+   This is the least settled part.
 
 Anything else, such as files under `runtime/`, cache locations, the
 kernel's log messages, and how a value is formatted as output, is internal
@@ -110,12 +111,12 @@ and can change in any release.
 1.0 means the surfaces above are stable: after it, breaking changes come
 only in a new major version. Before that:
 
-- [ ] No known bug that makes the kernel stop responding or lose a
+- [x] No known bug that makes the kernel stop responding or lose a
       session's state ([#237](https://github.com/tlockney/cdp-kernel/issues/237)).
-- [ ] CI runs on a schedule against the newest Node, Deno, Bun and workerd
+- [x] CI runs on a schedule against the newest Node, Deno, Bun and workerd
       releases, so a runtime release that breaks the kernel is found before
       users find it ([#259](https://github.com/tlockney/cdp-kernel/issues/259)).
-- [ ] A soak test covers long sessions: thousands of cells, large outputs,
+- [x] A soak test covers long sessions: thousands of cells, large outputs,
       repeated interrupts, memory growth
       ([#260](https://github.com/tlockney/cdp-kernel/issues/260)).
 - [ ] Several weeks of real notebook use on each target runtime and in each
@@ -124,8 +125,8 @@ only in a new major version. Before that:
       of it.
 - [ ] The command line, kernelspec names and library exports have been
       reviewed once more, and each is documented.
-- [ ] A release has gone through the `release` workflow end to end.
-- [ ] Contributor and security policies are published
+- [x] A release has gone through the `Publish` workflow end to end.
+- [x] Contributor and security policies are published
       ([#262](https://github.com/tlockney/cdp-kernel/issues/262)).
 
 Windows support isn't required for 1.0; it can come in a later minor
