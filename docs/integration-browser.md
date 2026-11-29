@@ -269,5 +269,6 @@ import that isn't served to the language service is still an error
 - A frontend of its own. The kernel speaks the message protocol; a page
   still needs something to show it.
   [ganymede-ui](https://github.com/tlockney/ganymede-ui) is one: it wraps
-  the kernel for JupyterLite's in-page server, in a browser and in the
-  Ganymede Mac and iPad apps.
+  the kernel for JupyterLite's in-page server in a browser, and runs it
+  in a hidden web view registered with the app's Ganymede server in the
+  Ganymede Mac, iPad and iPhone apps.
