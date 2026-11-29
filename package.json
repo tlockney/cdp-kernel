@@ -43,12 +43,18 @@
     "./globals/deno-compat": {
       "types": "./dist/globals-deno-compat.d.ts",
       "default": "./dist/globals-deno-compat.js"
-    }
+    },
+    "./docs/jupyter-reference.md": "./docs/jupyter-reference.md",
+    "./docs/widgets-reference.md": "./docs/widgets-reference.md",
+    "./docs/images/widgets/*": "./docs/images/widgets/*"
   },
   "files": [
     "dist/",
     "runtime/*.mjs",
     "runtime/*.d.mts",
+    "docs/jupyter-reference.md",
+    "docs/widgets-reference.md",
+    "docs/images/widgets/",
     "THIRD-PARTY-NOTICES"
   ],
   "publishConfig": {

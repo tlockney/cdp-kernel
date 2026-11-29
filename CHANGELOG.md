@@ -12,6 +12,14 @@ Issue and pull request numbers refer to
   conflicting peer dependencies (for example `vega-lite@5` alongside
   `jupyter.chart`'s `vega-lite@6`)
   ([#551](https://github.com/tlockney/cdp-kernel/issues/551)).
+- The npm package now ships the generated API reference pages
+  (`docs/jupyter-reference.md` and `docs/widgets-reference.md`) and
+  `docs/images/widgets/`, and exports them under
+  `@tlockney/cdp-kernel/docs/jupyter-reference.md`,
+  `@tlockney/cdp-kernel/docs/widgets-reference.md` and
+  `@tlockney/cdp-kernel/docs/images/widgets/*`, so frontends and apps can
+  bundle the copy matching their installed kernel version offline
+  ([tlockney/ganymede-ui#423](https://github.com/tlockney/ganymede-ui/issues/423)).
 
 ## 0.17.0 (2026-11-28)
 
