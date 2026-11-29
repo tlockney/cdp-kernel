@@ -12,6 +12,7 @@ import {
   ensureInstalled,
   ensureInstalledAsync,
   findLockFile,
+  installedPackageDir,
   type InstallRunner,
   LOCK_FILE,
   readLock,
@@ -75,10 +76,11 @@ test("without a lockfile, a range installs once and is reused", (t) => {
   const calls: string[] = [];
   const run = fakeInstaller("3.0.1", calls);
   const first = ensureInstalled({ name: "is-odd", range: "^3" }, "npm", { run });
-  assert.equal(first.dir, cache);
-  assert.equal(first.alias, aliasFor("is-odd", "^3"));
+  const expectedAlias = aliasFor("is-odd", "^3");
+  assert.equal(first.dir, join(cache, expectedAlias));
+  assert.equal(first.alias, expectedAlias);
   ensureInstalled({ name: "is-odd", range: "^3" }, "npm", { run });
-  assert.deepEqual(calls, [`${aliasFor("is-odd", "^3")}@npm:is-odd@^3`]);
+  assert.deepEqual(calls, [`${expectedAlias}@npm:is-odd@^3`]);
 });
 
 test("with an empty lockfile, the first resolution is recorded", (t) => {
@@ -125,7 +127,7 @@ test("a failed install throws, releases the lock and records nothing", (t) => {
   const failing: InstallRunner = () => ({ status: 1, stderr: "E404 not found" });
   assert.throws(() => ensureInstalled({ name: "nope", range: "1" }, "npm", { lockFile, run: failing }), /npm install nope@1 failed:\nE404/);
   assert.deepEqual(readLock(lockFile).packages, {});
-  assert.ok(!existsSync(join(cache, ".install-lock")));
+  assert.ok(!existsSync(join(cache, aliasFor("nope", "1"), ".install-lock")));
 });
 
 test("withInstallLock takes over a lock whose holder has died", (t) => {
@@ -170,12 +172,13 @@ test("ensureInstalledAsync installs once, records the lock and leaves the event 
   const run = (...args: Parameters<InstallRunner>) =>
     new Promise<ReturnType<InstallRunner>>((resolve) => setTimeout(() => resolve(fake(...args)), 200));
   const { value, ticks } = await ticksDuring(() => ensureInstalledAsync({ name: "is-odd", range: "^3" }, "npm", { lockFile, run }));
-  assert.deepEqual(value, { dir: cache, alias: aliasFor("is-odd", "^3") });
+  const expectedAlias = aliasFor("is-odd", "^3");
+  assert.deepEqual(value, { dir: join(cache, expectedAlias), alias: expectedAlias });
   assert.ok(ticks >= 5, `timers ran during the install: ${ticks}`);
   await ensureInstalledAsync({ name: "is-odd", range: "^3" }, "npm", { run });
   assert.equal(calls.length, 1, "the second request reuses the install");
   assert.deepEqual(readLock(lockFile).packages, { "is-odd@^3": "3.0.1" });
-  assert.ok(!existsSync(join(cache, ".install-lock")));
+  assert.ok(!existsSync(join(cache, expectedAlias, ".install-lock")));
 });
 
 test("ensureInstalledAsync rejects a failed install and releases the lock", async (t) => {
@@ -183,7 +186,7 @@ test("ensureInstalledAsync rejects a failed install and releases the lock", asyn
   const cache = useCache(t, dir);
   const failing: InstallRunner = () => ({ status: 1, stderr: "E404 not found" });
   await assert.rejects(ensureInstalledAsync({ name: "nope", range: "1" }, "npm", { run: failing }), /npm install nope@1 failed:\nE404/);
-  assert.ok(!existsSync(join(cache, ".install-lock")));
+  assert.ok(!existsSync(join(cache, aliasFor("nope", "1"), ".install-lock")));
 });
 
 test("withInstallLockAsync waits for a live holder without blocking, then times out", async (t) => {
@@ -400,4 +403,53 @@ test("recording takes over a lockfile lock whose holder has died (#537)", (t) =>
   ensureInstalled({ name: "is-odd", range: "^3" }, "npm", { lockFile, run: fakeInstaller("3.0.1") });
   assert.deepEqual(readLock(lockFile).packages, { "is-odd@^3": "3.0.1" });
   assert.ok(!existsSync(lockDir));
+});
+
+test("each alias installs into its own directory so packages don't share package.json (#551)", (t) => {
+  const dir = scratch(t);
+  const cache = useCache(t, dir);
+  const cwds: string[] = [];
+  const fake = fakeInstaller("1.0.0");
+  const run: InstallRunner = (cmd, args, cwd, env) => {
+    cwds.push(cwd);
+    return fake(cmd, args, cwd, env);
+  };
+  const v5 = ensureInstalled({ name: "vega-lite", range: "5.21.0" }, "npm", { run });
+  const v6 = ensureInstalled({ name: "vega-lite", range: "6" }, "npm", { run });
+  assert.equal(v5.dir, join(cache, v5.alias));
+  assert.equal(v6.dir, join(cache, v6.alias));
+  assert.notEqual(v5.dir, v6.dir);
+  assert.deepEqual(cwds, [v5.dir, v6.dir]);
+  for (const pkg of [v5, v6]) {
+    assert.ok(existsSync(join(pkg.dir, "package.json")));
+    assert.ok(existsSync(join(pkg.dir, ".npmrc")));
+  }
+  assert.deepEqual(installedPackageDir({ name: "vega-lite", range: "5.21.0" }), v5);
+  assert.deepEqual(installedPackageDir({ name: "vega-lite", range: "6" }), v6);
+  assert.equal(installedPackageDir({ name: "vega-lite", range: "7" }), null);
+  assert.ok(!existsSync(join(cache, "package.json")), "nothing installed in the shared cache root");
+});
+
+test("concurrent npm installs of different aliases run in parallel and both land in the lockfile (#551)", async (t) => {
+  const dir = scratch(t);
+  useCache(t, dir);
+  const lockFile = join(dir, LOCK_FILE);
+  writeFileSync(lockFile, "{}\n");
+  // Barrier releases only when both npm installs are inside their runner at
+  // once; a shared cache lock would block the second behind the first.
+  let arrived = 0;
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => (release = resolve));
+  const fake = fakeInstaller("3.0.1");
+  const run = async (cmd: string, args: string[], cwd: string, env?: Record<string, string>) => {
+    if (++arrived === 2) release();
+    await barrier;
+    return fake(cmd, args, cwd, env);
+  };
+  const [a, b] = await Promise.all([
+    ensureInstalledAsync({ name: "is-odd", range: "^3" }, "npm", { lockFile, run }),
+    ensureInstalledAsync({ name: "is-even", range: "^1" }, "npm", { lockFile, run }),
+  ]);
+  assert.notEqual(a.dir, b.dir);
+  assert.deepEqual(readLock(lockFile).packages, { "is-even@^1": "3.0.1", "is-odd@^3": "3.0.1" });
 });

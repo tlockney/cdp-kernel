@@ -168,8 +168,9 @@ function bareNotebook(t: TestContext, env: Record<string, string> = {}): { noteb
 
 test("without the project's typescript, the worker uses the npm cache's (#513)", async (t) => {
   const { notebook, cache } = bareNotebook(t);
-  mkdirSync(join(cache, "node_modules"));
-  symlinkSync(join(repo, "node_modules", "typescript"), join(cache, "node_modules", aliasFor("typescript", TYPESCRIPT_RANGE)), "dir");
+  const alias = aliasFor("typescript", TYPESCRIPT_RANGE);
+  mkdirSync(join(cache, alias, "node_modules"), { recursive: true });
+  symlinkSync(join(repo, "node_modules", "typescript"), join(cache, alias, "node_modules", alias), "dir");
   const logs: string[] = [];
   const service = new LanguageService(
     { notebookDir: notebook, npmCache: "npm", deno: null, denoTypes: false, typeFiles: [], typePackages: [] },

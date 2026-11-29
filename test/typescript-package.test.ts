@@ -43,8 +43,9 @@ function useCache(t: TestContext): string {
 
 /** What ensureInstalledAsync would leave in `cache`. */
 function linkCachedTypeScript(cache: string): void {
-  mkdirSync(join(cache, "node_modules"), { recursive: true });
-  symlinkSync(repoTypeScript, join(cache, "node_modules", aliasFor("typescript", TYPESCRIPT_RANGE)), "dir");
+  const alias = aliasFor("typescript", TYPESCRIPT_RANGE);
+  mkdirSync(join(cache, alias, "node_modules"), { recursive: true });
+  symlinkSync(repoTypeScript, join(cache, alias, "node_modules", alias), "dir");
 }
 
 test("the cache range is package.json's typescript devDependency, below TypeScript 7", () => {

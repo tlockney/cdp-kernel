@@ -232,9 +232,9 @@ resolve hook (`module.registerHooks`) that:
   directory, so `./util.ts` and bare package names resolve from where the
   notebook is.
 - Handles `npm:name@range` by installing the package on first use into
-  `~/.cache/cdp-kernel/npm`, under an alias per request, so two ranges of
-  one package can coexist. A `cdp-kernel.lock.json` pins versions
-  ([Writing notebooks](notebooks.md)).
+  `~/.cache/cdp-kernel/npm`, each request in its own directory under an alias
+  so different ranges and peer dependencies of one package can coexist. A
+  `cdp-kernel.lock.json` pins versions ([Writing notebooks](notebooks.md)).
 - Maps `jsr:@scope/name` to JSR's npm registry as `@jsr/scope__name`.
 
 Files a cell imports are loaded by Node itself, which strips TypeScript

@@ -6,6 +6,13 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `npm:` and `jsr:` imports on Node, Bun, workerd and celld now install each
+  request into its own subdirectory under the package cache instead of sharing
+  one `package.json`, avoiding `ERESOLVE` failures when cached packages declare
+  conflicting peer dependencies (for example `vega-lite@5` alongside
+  `jupyter.chart`'s `vega-lite@6`)
+  ([#551](https://github.com/tlockney/cdp-kernel/issues/551)).
+
 ## 0.17.0 (2026-11-28)
 
 - The browser kernel's TypeScript language service now fetches declaration

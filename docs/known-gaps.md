@@ -45,9 +45,9 @@
   and JupyterLab 4.6.4. A Deno kernel's debugger hasn't been tried under
   Ganymede.
 - `npm:` on Node, Bun, workerd and celld:
-  - one npm alias per `name@range` (or exact version, when locked);
-  - the cache is shared by every notebook, so peer dependencies resolve by
-    real name from it;
+  - each `name@range` (or exact version, when locked) installs in its own
+    cache directory with its own dependencies and peer dependencies, so two
+    `npm:` imports don't share peer instances at runtime;
   - a project's own `package.json` doesn't decide an `npm:` import's version
     (bare imports do use its `node_modules`).
 - Cells run without a type check, as in Deno's REPL: a type error doesn't
