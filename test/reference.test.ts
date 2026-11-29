@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
@@ -121,10 +121,10 @@ function relativeImages(markdown: string): string[] {
     .replace(/^ *(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ *\1[`~]*[ \t]*$/gm, "")
     .replace(/(`+)([^\n]*?)\1/g, "");
   const targets: string[] = [];
-  for (const [, raw] of prose.matchAll(/!\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g)) {
+  for (const [, raw] of prose.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g)) {
     targets.push(raw);
   }
-  for (const [, dq, sq] of prose.matchAll(/<img\b[^>]*\bsrc=(?:"([^"]+)"|'([^']+)')/gi)) {
+  for (const [, dq, sq] of prose.matchAll(/<img\b[^>]*[\s/]src=(?:"([^"]+)"|'([^']+)')/gi)) {
     targets.push(dq ?? sq);
   }
   return targets
@@ -137,6 +137,8 @@ function listFiles(dir: string, prefix: string): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // npm pack always strips macOS Finder metadata files.
+    if (entry.name === ".DS_Store") continue;
     const full = join(dir, entry.name);
     const rel = `${prefix}/${entry.name}`;
     if (entry.isDirectory()) out.push(...listFiles(full, rel));
@@ -159,8 +161,12 @@ test("relativeImages finds markdown and HTML images while skipping code and exte
   const sample = [
     "![one](images/widgets/a.png)",
     '![two](images/widgets/b.png "title")',
+    "![single](images/widgets/e.png 'single title' )",
+    "![padded](images/widgets/f.png  )",
     '<img alt="three" src="images/widgets/c.png?v=1">',
     "<img src='images/widgets/d.png#hash'>",
+    '<img data-src="images/ignored-data-src.png">',
+    '<img data-src="images/ignored-data-src2.png" src="images/widgets/g.png">',
     "![remote](https://cdp-kernel.org/images/widgets/remote.png)",
     "Inline `![ignored](images/inline.png)` and `<img src=\"images/inline2.png\">`.",
     "```md",
@@ -171,8 +177,11 @@ test("relativeImages finds markdown and HTML images while skipping code and exte
   assert.deepEqual(relativeImages(sample), [
     "images/widgets/a.png",
     "images/widgets/b.png",
+    "images/widgets/e.png",
+    "images/widgets/f.png",
     "images/widgets/c.png",
     "images/widgets/d.png",
+    "images/widgets/g.png",
   ]);
 });
 
@@ -219,14 +228,16 @@ test("package.json ships and exports the reference pages and widget images (gany
 });
 
 test("npm pack includes only the reference pages and widget images from docs/ (ganymede-ui#423)", (t) => {
-  // Stage package.json, .gitignore and docs/ in a temp directory so `npm pack --dry-run`
+  // Stage package.json, ignore files and docs/ in a temp directory so `npm pack --dry-run`
   // tests the real package manifest against every file under docs/ without racing with
   // test/globals.test.ts rebuilding root/dist/ in parallel.
   const work = mkdtempSync(join(tmpdir(), "cdpk-ref-pack-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   cpSync(join(root, "package.json"), join(work, "package.json"));
-  if (existsSync(join(root, ".gitignore"))) {
-    cpSync(join(root, ".gitignore"), join(work, ".gitignore"));
+  for (const ignoreFile of [".gitignore", ".npmignore"]) {
+    if (existsSync(join(root, ignoreFile))) {
+      cpSync(join(root, ignoreFile), join(work, ignoreFile));
+    }
   }
   const vitepressArtifacts = new Set([
     join(root, "docs", ".vitepress", "dist"),
@@ -278,4 +289,52 @@ test("npm pack includes only the reference pages and widget images from docs/ (g
       assert.ok(packed.has(rel), `${pageFile}: referenced image ${rel} was not packed`);
     }
   }
+});
+
+test("scripts/ci-changes.sh treats docs/images/widgets/ as code changes (ganymede-ui#423)", {
+  skip: process.platform === "win32" ? "POSIX sh script" : false,
+}, (t) => {
+  const work = mkdtempSync(join(tmpdir(), "cdpk-ci-changes-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", args, {
+      cwd: work,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+    });
+    assert.equal(r.status, 0, `${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const check = (baseSha: string) => {
+    const r = spawnSync("sh", [join(root, "scripts", "ci-changes.sh")], {
+      cwd: work,
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", BASE_SHA: baseSha },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git("init", "-q");
+  mkdirSync(join(work, "docs", "images", "widgets"), { recursive: true });
+  writeFileSync(join(work, "README.md"), "# test\n");
+  git("add", ".");
+  git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "base");
+  const base = git("rev-parse", "HEAD");
+
+  writeFileSync(join(work, "docs", "install.md"), "docs only\n");
+  git("add", ".");
+  git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "docs only");
+  assert.equal(check(base), "code=false");
+  const afterDocs = git("rev-parse", "HEAD");
+
+  writeFileSync(join(work, "docs", "images", "widgets", "demo.png"), "png");
+  git("add", ".");
+  git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "widget image");
+  assert.equal(check(afterDocs), "code=true");
 });

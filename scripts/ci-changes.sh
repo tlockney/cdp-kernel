@@ -39,6 +39,8 @@ while IFS= read -r f; do
     CHANGELOG.md) code=true ;;
     # Generated from the doc comments; test/reference.test.ts checks them.
     docs/*-reference.md) code=true ;;
+    # Shipped in the npm package (package.json) and checked by test/reference.test.ts.
+    docs/images/widgets/*) code=true ;;
     # What test/reference.test.ts also reads: the guides' headings (@see
     # anchors).
     docs/jupyter-api.md | docs/widgets.md) code=true ;;
