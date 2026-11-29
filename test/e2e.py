@@ -1203,8 +1203,8 @@ def prime_typescript_cache():
     alias = subprocess.run(
         ["node", "--input-type=module", "-e", script], cwd=ROOT, check=True, capture_output=True, text=True,
     ).stdout.strip()
-    (cache / "node_modules").mkdir()
-    (cache / "node_modules" / alias).symlink_to(ROOT / "node_modules" / "typescript")
+    (cache / alias / "node_modules").mkdir(parents=True)
+    (cache / alias / "node_modules" / alias).symlink_to(ROOT / "node_modules" / "typescript")
     os.environ["CDPK_CACHE_DIR"] = str(cache)
 
 

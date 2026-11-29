@@ -30,7 +30,9 @@ packages from the notebook's `node_modules`, `node:` builtins, and
 `npm:pkg@range` or `jsr:@scope/pkg@range`.
 
 - On Node, `npm:` and `jsr:` install on first use into
-  `~/.cache/cdp-kernel/npm`. An exact version (`npm:react@19.0.0`) installs
+  `~/.cache/cdp-kernel/npm`, each request in its own subdirectory so
+  packages with conflicting peer dependencies don't collide. An exact
+  version (`npm:react@19.0.0`) installs
   exactly that version. A range (`npm:react@19`) is resolved the first
   time it's imported and stays at that version, even as other packages
   are installed later. Caches written by cdp-kernel 0.3.0 or earlier
@@ -56,8 +58,8 @@ and installed at that version, so the notebook gets the same packages on
 another machine. Commit it next to the notebook. Deno targets resolve
 imports with Deno and keep no lockfile (the kernel runs Deno with
 `--no-lock`), so pin a version there with an exact specifier such as
-`npm:pkg@1.4.0`. Installs into the shared cache are serialized,
-so two kernels installing at once can't corrupt it, and so are updates to
+`npm:pkg@1.4.0`. Installs of the same package into the cache are serialized,
+so two kernels installing it at once can't corrupt it, and so are updates to
 the lockfile, so two kernels recording at once (npm and Bun among them)
 keep both entries. If two kernels resolve the same range at once, the
 first to record wins; the other keeps the version it installed until it

@@ -109,9 +109,10 @@ esbuild and acorn only rewrite the cell's text. Resolution happens when
   (`module.registerHooks`). Imports whose parent is the bootstrap module are
   re-parented to the notebook's directory, so `./x.ts` and bare package names
   resolve as the user expects. `npm:name@range` installs on first use into
-  `~/.cache/cdp-kernel/npm`, under an alias per request so two ranges of one
-  package can coexist. `jsr:@scope/name` maps onto JSR's npm registry
-  (`npm.jsr.io`) as `@jsr/scope__name`.
+  `~/.cache/cdp-kernel/npm`, each request in its own directory under an alias
+  so different ranges and peer dependencies of one package can coexist.
+  `jsr:@scope/name` maps onto JSR's npm registry (`npm.jsr.io`) as
+  `@jsr/scope__name`.
 - **Bun.** Bun has no `registerHooks`, so `bootstrap.mjs` resolves `npm:` and
   `jsr:` itself with the same helpers, installing with `bun add`, and
   resolves everything else from the notebook's directory.

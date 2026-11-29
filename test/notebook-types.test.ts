@@ -96,7 +96,8 @@ test("npm: and jsr: imports resolve to the kernel's npm cache, without installin
   process.env.CDPK_CACHE_DIR = cache;
   try {
     const install = (name: string, range: string, dts: string) => {
-      const dir = join(cache, "node_modules", aliasFor(name, range));
+      const alias = aliasFor(name, range);
+      const dir = join(cache, alias, "node_modules", alias);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", types: "index.d.ts" }));
       writeFileSync(join(dir, "index.d.ts"), dts);

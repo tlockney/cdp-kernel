@@ -5,8 +5,9 @@
 //     parent; re-parent them to the notebook's directory so "./x.ts" and
 //     bare package names resolve where the user expects.
 //   - npm:<name>[@range][/subpath] installs on first use into a per-user
-//     cache, each request under its own npm alias so different ranges of
-//     one package can coexist (Deno keeps a global cache the same way).
+//     cache, each request in its own directory under its own npm alias so
+//     different ranges and peer dependencies never collide (Deno keeps a
+//     global cache the same way).
 //   - jsr:@scope/name[@range][/subpath] maps onto JSR's npm compatibility
 //     registry (npm.jsr.io) as @jsr/scope__name.
 //   - TypeScript files a cell imports load with Node's own type stripping
@@ -58,15 +59,12 @@ export function cacheDirPath(installer, env = process.env, home = homedir()) {
   return join(env.XDG_CACHE_HOME || join(home, ".cache"), "cdp-kernel", installer);
 }
 
-// Both caches read the @jsr registry from .npmrc.
-function cacheDir(installer) {
-  const dir = cacheDirPath(installer);
-  if (!existsSync(join(dir, "package.json"))) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "package.json"), '{ "private": true }\n');
-    writeFileSync(join(dir, ".npmrc"), "@jsr:registry=https://npm.jsr.io\n");
-  }
-  return dir;
+// Each alias gets its own directory under the installer's cache, so
+// packages with conflicting peer dependencies never share a package.json
+// or node_modules (#551). Both installers read the @jsr registry from .npmrc.
+function initPackageDir(dir) {
+  writeFileSync(join(dir, "package.json"), '{ "private": true }\n');
+  writeFileSync(join(dir, ".npmrc"), "@jsr:registry=https://npm.jsr.io\n");
 }
 
 /** The command that installs name@range under `alias` with `installer`. */
@@ -128,10 +126,10 @@ export function writeLock(path, lock) {
 }
 
 // --- Serialized installs (#14) -------------------------------------------------
-// Kernels share one cache per installer, and npm/bun both rewrite its
-// package.json and node_modules, so installs take a lock: a directory, which
-// mkdir creates atomically. A lock left by a process that died is taken over;
-// one whose holder is alive is waited on.
+// Kernels share each package's cache directory per installer, and npm/bun
+// both rewrite its package.json and node_modules, so installs take a lock:
+// a directory, which mkdir creates atomically. A lock left by a process
+// that died is taken over; one whose holder is alive is waited on.
 
 const LOCK_DIR = ".install-lock";
 /** How long a waiter waits for a live holder before giving up. */
@@ -282,11 +280,11 @@ function lockedRequest(name, range, lockFile) {
 }
 
 /**
- * Each installer's cache lock is separate, so installs with different
- * installers meet only at the lockfile. Recording takes a lock beside it
- * and re-reads the file, so an entry another install added meanwhile
- * isn't dropped (#537). Callers hold their cache lock first, never the
- * reverse.
+ * Each alias's install lock is separate (and each installer has its own
+ * cache), so concurrent installs of different packages meet only at the
+ * lockfile. Recording takes a lock beside it and re-reads the file, so an
+ * entry another install added meanwhile isn't dropped (#537). Callers hold
+ * their package install lock first, never the reverse.
  */
 const lockfileLockDir = (lockFile) => `${lockFile}.lock`;
 
@@ -327,10 +325,12 @@ function checkInstall(result, installer, name, version) {
  * runner, replaceable in tests.
  */
 export function ensureInstalled({ name, range }, installer = "npm", { lockFile = null, run = spawnInstall } = {}) {
-  const dir = cacheDir(installer);
+  const request = lockedRequest(name, range, lockFile);
+  const dir = join(cacheDirPath(installer), request.alias);
+  mkdirSync(dir, { recursive: true });
   return withInstallLock(dir, () => {
-    const request = lockedRequest(name, range, lockFile);
     if (installedVersion(dir, request.alias) === null) {
+      initPackageDir(dir);
       const { cmd, args, env } = installCommand(installer, request.alias, name, request.version);
       checkInstall(run(cmd, args, dir, env), installer, name, request.version);
     }
@@ -341,10 +341,12 @@ export function ensureInstalled({ name, range }, installer = "npm", { lockFile =
 
 /** ensureInstalled for the kernel host (workerd's bundler), which mustn't block (#149). */
 export function ensureInstalledAsync({ name, range }, installer = "npm", { lockFile = null, run = spawnInstallAsync } = {}) {
-  const dir = cacheDir(installer);
+  const request = lockedRequest(name, range, lockFile);
+  const dir = join(cacheDirPath(installer), request.alias);
+  mkdirSync(dir, { recursive: true });
   return withInstallLockAsync(dir, async () => {
-    const request = lockedRequest(name, range, lockFile);
     if (installedVersion(dir, request.alias) === null) {
+      initPackageDir(dir);
       const { cmd, args, env } = installCommand(installer, request.alias, name, request.version);
       checkInstall(await run(cmd, args, dir, env), installer, name, request.version);
     }
@@ -359,8 +361,8 @@ export function ensureInstalledAsync({ name, range }, installer = "npm", { lockF
  * start downloads.
  */
 export function installedPackageDir({ name, range }, installer = "npm", { lockFile = null } = {}) {
-  const dir = cacheDirPath(installer);
   const { alias } = lockedRequest(name, range, lockFile);
+  const dir = join(cacheDirPath(installer), alias);
   return installedVersion(dir, alias) === null ? null : { dir, alias };
 }
 
