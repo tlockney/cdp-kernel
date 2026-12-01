@@ -79,10 +79,23 @@ test("no other source file hardcodes a version", () => {
   assert.deepEqual(found, []);
 });
 
-test("every runtime file exists and is published", () => {
+test("every runtime file exists, is published, and covers all bootstrap imports", () => {
   const deno = readFileSync(new URL("deno.jsonc", root), "utf8");
   assert.match(deno, /"runtime\/\*\.mjs"/);
+  const listed = new Set<string>(RUNTIME_FILES);
   for (const name of RUNTIME_FILES) assert.ok(existsSync(new URL(`runtime/${name}`, root)), name);
+  const visited = new Set<string>();
+  const queue = ["bootstrap.mjs"];
+  while (queue.length > 0) {
+    const file = queue.shift()!;
+    if (visited.has(file)) continue;
+    visited.add(file);
+    assert.ok(listed.has(file), `${file} is imported by runtime/bootstrap.mjs (transitively) but missing from RUNTIME_FILES`);
+    const text = readFileSync(new URL(`runtime/${file}`, root), "utf8");
+    for (const match of text.matchAll(/(?:from\s+|import\s*\()\s*["']\.\/([^"']+\.mjs)["']/g)) {
+      queue.push(match[1]);
+    }
+  }
 });
 
 test("moduleOrigin: file, jsr (version pinned), other remote", () => {

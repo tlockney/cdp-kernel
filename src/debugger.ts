@@ -97,6 +97,44 @@ function isOwnPrivateDir(dir: string): boolean {
   return stat.uid === process.getuid() && (stat.mode & 0o077) === 0;
 }
 
+type RefKind = "frame" | "inspector" | "eval";
+
+interface RefEntry {
+  objectId: string;
+  kind: RefKind;
+  objectGroup?: string;
+  globals?: boolean;
+  scope?: boolean;
+  evaluateName?: string;
+}
+
+interface VariableSummary {
+  value: string;
+  type: string;
+  collectionKind?: string;
+  expandable: boolean;
+  indexedVariables?: number;
+  namedVariables?: number;
+}
+
+interface SlicedItem extends VariableSummary {
+  name: string;
+  entryKind?: string;
+  evaluateName?: string;
+  refIndex?: number;
+}
+
+interface SlicePayload {
+  total: number;
+  totalMatched: number;
+  truncated?: boolean;
+  items: SlicedItem[];
+}
+
+const MAX_EVAL_GROUPS = 32;
+const DESCRIBE_FN = "function () { return typeof globalThis.__cdpk?.describeVariable === 'function' ? globalThis.__cdpk.describeVariable(this) : null; }";
+const SLICE_FN = "function (opts) { return typeof globalThis.__cdpk?.sliceVariable === 'function' ? globalThis.__cdpk.sliceVariable(this, opts) : null; }";
+
 /** A DAP value string for a CDP RemoteObject. */
 export function describeRemote(object: RemoteObject): string {
   if (object.type === "string") return JSON.stringify(object.value);
@@ -125,8 +163,12 @@ export class Debugger {
   readonly #scripts = new Map<string, string>(); // scriptId -> url
   #frames: CallFrame[] = [];
   #stopped = false;
-  #refs = new Map<number, { objectId: string; globals?: boolean }>();
+  #refs = new Map<number, RefEntry>();
   #nextRef = 1;
+  #inspectorGroup: string | null = null;
+  #inspectorGroupSeq = 0;
+  #evalGroups: string[] = [];
+  #evalGroupSeq = 0;
   #pauseOnExceptions: "none" | "uncaught" | "all" = "none";
   /** Called at the next pause; see #unlessPaused. */
   readonly #pauseWaiters: (() => void)[] = [];
@@ -161,6 +203,9 @@ export class Debugger {
     this.#channel = channel;
     this.#scripts.clear();
     this.#resetStop();
+    this.#refs.clear();
+    this.#inspectorGroup = null;
+    this.#evalGroups = [];
     if (!channel) return;
     channel.on("Debugger.scriptParsed", (p) => {
       if (typeof p.scriptId === "string" && typeof p.url === "string") this.#scripts.set(p.scriptId, p.url);
@@ -215,6 +260,10 @@ export class Debugger {
           supportsEvaluateForHovers: true,
           supportsSetVariable: false,
           supportsModulesRequest: false,
+          supportsVariablePaging: true,
+          supportsVariableFilter: true,
+          supportsVariableSort: true,
+          supportsPureEvaluate: true,
           exceptionBreakpointFilters: EXCEPTION_FILTERS,
         };
       case "attach":
@@ -253,13 +302,18 @@ export class Debugger {
       case "scopes":
         return this.#scopes(Number(args.frameId));
       case "variables":
-        return await this.#variables(Number(args.variablesReference));
+        return await this.#variables(args);
       case "inspectVariables":
         return { variables: await this.#globals() };
       case "richInspectVariables":
         return await this.#richInspect(String(args.variableName ?? ""), args.frameId);
       case "evaluate":
-        return await this.#evaluate(String(args.expression ?? ""), args.frameId);
+        return await this.#evaluate(
+          String(args.expression ?? ""),
+          args.frameId,
+          typeof args.context === "string" ? args.context : undefined,
+          args.readOnly === true,
+        );
       case "source":
         return this.#source(args);
       case "continue":
@@ -292,6 +346,10 @@ export class Debugger {
       breakpoints: [...this.#breakpoints].map(([source, lines]) => ({ source, breakpoints: lines.map((line) => ({ line })) })),
       stoppedThreads: this.#stopped ? [THREAD_ID] : [],
       richRendering: true,
+      supportsVariablePaging: true,
+      supportsVariableFilter: true,
+      supportsVariableSort: true,
+      supportsPureEvaluate: true,
       exceptionPaths: ["JavaScript Exceptions"],
       copyToGlobals: false,
     };
@@ -387,7 +445,7 @@ export class Debugger {
     this.#frames = Array.isArray(params.callFrames) ? params.callFrames.filter(isCallFrame) : [];
     this.#stopped = true;
     for (const notify of this.#pauseWaiters.splice(0)) notify();
-    this.#refs.clear();
+    this.#clearFrameRefs();
     const reason = hit
       ? "breakpoint"
       : exception
@@ -409,7 +467,28 @@ export class Debugger {
   #resetStop(): void {
     this.#stopped = false;
     this.#frames = [];
-    this.#refs.clear();
+    this.#clearFrameRefs();
+  }
+
+  #clearFrameRefs(): void {
+    for (const [ref, entry] of this.#refs) {
+      if (entry.kind === "frame") this.#refs.delete(ref);
+    }
+  }
+
+  #releaseObjectGroup(objectGroup: string): void {
+    for (const [ref, entry] of this.#refs) {
+      if (entry.objectGroup === objectGroup) this.#refs.delete(ref);
+    }
+    void this.#channel?.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+  }
+
+  #trackEvalGroup(objectGroup: string): void {
+    this.#evalGroups.push(objectGroup);
+    while (this.#evalGroups.length > MAX_EVAL_GROUPS) {
+      const oldest = this.#evalGroups.shift();
+      if (oldest) this.#releaseObjectGroup(oldest);
+    }
   }
 
   /** Cells, and the user's own files; not the runtime's or the kernel's. */
@@ -431,9 +510,13 @@ export class Debugger {
     return { stackFrames, totalFrames: stackFrames.length };
   }
 
-  #ref(objectId: string, globals = false): number {
+  #ref(
+    objectId: string,
+    kind: RefKind,
+    options: { objectGroup?: string; globals?: boolean; scope?: boolean; evaluateName?: string } = {},
+  ): number {
     const ref = this.#nextRef++;
-    this.#refs.set(ref, { objectId, globals });
+    this.#refs.set(ref, { objectId, kind, ...options });
     return ref;
   }
 
@@ -442,35 +525,236 @@ export class Debugger {
     if (!frame) throw new Error(`no frame ${frameId}`);
     const scopes = frame.scopeChain.filter((s) => s.object.objectId).map((s) => ({
       name: SCOPE_NAMES[s.type] ?? s.type,
-      variablesReference: this.#ref(s.object.objectId ?? "", s.type === "global"),
+      variablesReference: this.#ref(s.object.objectId ?? "", "frame", {
+        globals: s.type === "global",
+        scope: true,
+      }),
       expensive: s.type === "global",
     }));
     return { scopes };
   }
 
-  #variable(name: string, value: RemoteObject): CdpParams {
-    // Objects and functions can be expanded; primitives can't.
+  #fallbackSummary(value: RemoteObject): VariableSummary {
     const expandable = value.objectId !== undefined && (value.type === "object" || value.type === "function");
+    if (value.subtype === "null") {
+      return { value: "null", type: "null", collectionKind: "primitive", expandable: false };
+    }
     return {
-      name,
       value: describeRemote(value),
       type: typeOf(value),
-      variablesReference: expandable ? this.#ref(value.objectId ?? "") : 0,
+      ...(expandable ? {} : { collectionKind: "primitive" }),
+      expandable,
     };
   }
 
-  async #variables(reference: number): Promise<CdpParams> {
+  async #describeRemoteValue(value: RemoteObject, guardPause: boolean): Promise<VariableSummary | null> {
+    if (value.subtype === "proxy") {
+      return {
+        value: value.type === "function" || value.className === "Function" ? "Proxy(function)" : "Proxy",
+        type: "Proxy",
+        collectionKind: "object",
+        expandable: false,
+      };
+    }
+    if (!value.objectId || (value.type !== "object" && value.type !== "function")) {
+      return this.#fallbackSummary(value);
+    }
+    const channel = this.#channel;
+    if (!channel) return this.#fallbackSummary(value);
+    const call = this.#withoutPausing(() =>
+      channel.send("Runtime.callFunctionOn", {
+        objectId: value.objectId,
+        functionDeclaration: DESCRIBE_FN,
+        returnByValue: true,
+        silent: true,
+      })
+    );
+    const res = guardPause ? await this.#unlessPaused(call) : await call.catch(() => null);
+    if (res === null) return guardPause ? null : this.#fallbackSummary(value);
+    const raw = (res.result as RemoteObject | undefined)?.value;
+    if (typeof raw === "string") {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isRecord(parsed) && typeof parsed.value === "string" && typeof parsed.type === "string") {
+          return {
+            value: parsed.value,
+            type: parsed.type,
+            ...(typeof parsed.collectionKind === "string" ? { collectionKind: parsed.collectionKind } : {}),
+            expandable: parsed.expandable === true,
+            ...(typeof parsed.indexedVariables === "number" ? { indexedVariables: parsed.indexedVariables } : {}),
+            ...(typeof parsed.namedVariables === "number" ? { namedVariables: parsed.namedVariables } : {}),
+          };
+        }
+      } catch {
+        // Fall back to basic RemoteObject description.
+      }
+    }
+    return this.#fallbackSummary(value);
+  }
+
+  async #variableFromRemote(
+    name: string,
+    value: RemoteObject,
+    kind: RefKind,
+    objectGroup: string | undefined,
+    evaluateName: string | undefined,
+    guardPause: boolean,
+  ): Promise<CdpParams | null> {
+    const summary = await this.#describeRemoteValue(value, guardPause);
+    if (summary === null) return null;
+    let variablesReference = 0;
+    if (summary.expandable && value.objectId) {
+      variablesReference = this.#ref(value.objectId, kind, { objectGroup, evaluateName });
+    } else if (value.objectId && objectGroup) {
+      void this.#channel?.send("Runtime.releaseObject", { objectId: value.objectId }).catch(() => {});
+    }
+    return {
+      name,
+      value: summary.value,
+      type: summary.type,
+      variablesReference,
+      ...(summary.indexedVariables !== undefined ? { indexedVariables: summary.indexedVariables } : {}),
+      ...(summary.namedVariables !== undefined ? { namedVariables: summary.namedVariables } : {}),
+      ...(evaluateName !== undefined ? { evaluateName } : {}),
+      ...(summary.collectionKind !== undefined ? { collectionKind: summary.collectionKind } : {}),
+    };
+  }
+
+  async #variables(args: CdpParams): Promise<CdpParams> {
+    const reference = Number(args.variablesReference);
     const entry = this.#refs.get(reference);
     if (!entry || !this.#channel) return { variables: [] };
-    const res = await this.#channel.send("Runtime.getProperties", { objectId: entry.objectId, ownProperties: true });
+    if (entry.scope) return await this.#variablesFromScope(entry, args);
+    const sliced = await this.#variablesViaSlice(entry, args);
+    if (sliced !== null) return sliced;
+    return await this.#variablesFromScope(entry, args);
+  }
+
+  async #variablesViaSlice(entry: RefEntry, args: CdpParams): Promise<CdpParams | null> {
+    const channel = this.#channel;
+    if (!channel) return null;
+    const opts: CdpParams = {};
+    if (args.filter === "indexed" || args.filter === "named") opts.filter = args.filter;
+    if (typeof args.start === "number" && Number.isFinite(args.start)) opts.start = args.start;
+    if (typeof args.count === "number" && Number.isFinite(args.count)) opts.count = args.count;
+    if (typeof args.query === "string" && args.query.trim()) opts.query = args.query;
+    if (args.sortBy === "natural" || args.sortBy === "key" || args.sortBy === "value") opts.sortBy = args.sortBy;
+    if (args.sortDir === "asc" || args.sortDir === "desc") opts.sortDir = args.sortDir;
+    if (entry.evaluateName) opts.evaluateName = entry.evaluateName;
+
+    const callParams: CdpParams = {
+      objectId: entry.objectId,
+      functionDeclaration: SLICE_FN,
+      arguments: [{ value: opts }],
+      silent: true,
+    };
+    if (entry.objectGroup) callParams.objectGroup = entry.objectGroup;
+
+    let res: CdpParams;
+    try {
+      res = await this.#withoutPausing(() => channel.send("Runtime.callFunctionOn", callParams));
+    } catch {
+      return null;
+    }
+    if (isRecord(res.exceptionDetails) || !isRemoteObject(res.result) || !res.result.objectId) return null;
+
+    const wrapperId = res.result.objectId;
+    let refsId: string | undefined;
+    try {
+      const wrapperProps = await channel.send("Runtime.getProperties", { objectId: wrapperId, ownProperties: true });
+      const props = Array.isArray(wrapperProps.result) ? wrapperProps.result as { name: string; value?: RemoteObject }[] : [];
+      const metaRaw = props.find((p) => p.name === "metaJson")?.value?.value;
+      if (typeof metaRaw !== "string") return null;
+      const meta = JSON.parse(metaRaw) as SlicePayload;
+      if (!isRecord(meta) || !Array.isArray(meta.items)) return null;
+
+      const refObjectIds = new Map<number, string>();
+      const needsRefs = meta.items.some((it) => typeof it.refIndex === "number" && it.refIndex >= 0);
+      refsId = props.find((p) => p.name === "refs")?.value?.objectId;
+      if (needsRefs && refsId) {
+        const refProps = await channel.send("Runtime.getProperties", { objectId: refsId, ownProperties: true });
+        const list = Array.isArray(refProps.result) ? refProps.result as { name: string; value?: RemoteObject }[] : [];
+        for (const p of list) {
+          const idx = Number(p.name);
+          if (Number.isInteger(idx) && idx >= 0 && p.value?.objectId) {
+            refObjectIds.set(idx, p.value.objectId);
+          }
+        }
+      }
+
+      const variables: CdpParams[] = meta.items.map((item) => {
+        const refObjId = typeof item.refIndex === "number" && item.refIndex >= 0 ? refObjectIds.get(item.refIndex) : undefined;
+        const variablesReference = item.expandable && refObjId
+          ? this.#ref(refObjId, entry.kind, { objectGroup: entry.objectGroup, evaluateName: item.evaluateName })
+          : 0;
+        return {
+          name: item.name,
+          value: item.value,
+          type: item.type,
+          variablesReference,
+          ...(item.indexedVariables !== undefined ? { indexedVariables: item.indexedVariables } : {}),
+          ...(item.namedVariables !== undefined ? { namedVariables: item.namedVariables } : {}),
+          ...(item.evaluateName !== undefined ? { evaluateName: item.evaluateName } : {}),
+          ...(item.collectionKind !== undefined ? { collectionKind: item.collectionKind } : {}),
+          ...(item.entryKind !== undefined ? { entryKind: item.entryKind } : {}),
+        };
+      });
+      return {
+        variables,
+        total: meta.total,
+        totalMatched: meta.totalMatched,
+        ...(meta.truncated ? { truncated: true } : {}),
+      };
+    } catch {
+      return null;
+    } finally {
+      // Release the temporary wrapper and refs array; individual child objectIds
+      // stay alive in entry.objectGroup until the group is released.
+      void channel.send("Runtime.releaseObject", { objectId: wrapperId }).catch(() => {});
+      if (refsId) void channel.send("Runtime.releaseObject", { objectId: refsId }).catch(() => {});
+    }
+  }
+
+  async #variablesFromScope(entry: RefEntry, args: CdpParams): Promise<CdpParams> {
+    const channel = this.#channel;
+    if (!channel) return { variables: [] };
+    if (args.filter === "indexed") return { variables: [], total: 0, totalMatched: 0 };
+    const res = await channel.send("Runtime.getProperties", { objectId: entry.objectId, ownProperties: true });
     const props = Array.isArray(res.result) ? res.result as { name: string; value?: RemoteObject; enumerable?: boolean }[] : [];
-    const variables = props
+    const filtered = props
       .filter((p) => p.value !== undefined)
       // The global object's own properties are mostly the runtime's builtins.
-      .filter((p) => !entry.globals || (p.enumerable && !this.#channel?.baselineGlobals.has(p.name)))
-      .filter((p) => !KERNEL_GLOBALS.has(p.name) && !p.name.startsWith("__cdpk"))
-      .map((p) => this.#variable(p.name, p.value as RemoteObject));
-    return { variables };
+      .filter((p) => !entry.globals || (p.enumerable && !channel.baselineGlobals.has(p.name)))
+      .filter((p) => !KERNEL_GLOBALS.has(p.name) && !p.name.startsWith("__cdpk"));
+    const total = filtered.length;
+    const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+    let list = query
+      ? filtered.filter((p) => {
+        const val = p.value as RemoteObject;
+        return p.name.toLowerCase().includes(query) || describeRemote(val).toLowerCase().includes(query) ||
+          typeOf(val).toLowerCase().includes(query);
+      })
+      : filtered;
+    const sortDir = args.sortDir === "desc" ? -1 : 1;
+    if (args.sortBy === "key") {
+      list = [...list].sort((a, b) => sortDir * a.name.localeCompare(b.name, undefined, { numeric: true }));
+    } else if (args.sortBy === "value") {
+      list = [...list].sort((a, b) =>
+        sortDir * describeRemote(a.value as RemoteObject).localeCompare(describeRemote(b.value as RemoteObject), undefined, { numeric: true })
+      );
+    }
+    const totalMatched = list.length;
+    const start = typeof args.start === "number" && Number.isFinite(args.start) && args.start > 0 ? Math.floor(args.start) : 0;
+    // Per DAP VariablesArguments.count, missing or 0 returns all variables.
+    const count = typeof args.count === "number" && Number.isFinite(args.count) && args.count > 0 ? Math.min(Math.floor(args.count), 1000) : list.length;
+    const page = list.slice(start, start + count);
+    const variables: CdpParams[] = [];
+    for (const p of page) {
+      const evalName = entry.scope ? p.name : undefined;
+      const v = await this.#variableFromRemote(p.name, p.value as RemoteObject, entry.kind, entry.objectGroup, evalName, false);
+      if (v) variables.push(v);
+    }
+    return { variables, total, totalMatched };
   }
 
   /**
@@ -497,33 +781,59 @@ export class Debugger {
     // While paused, the frontend shows the frame's scopes instead.
     if (!channel || this.#stopped) return [];
     const lexical = await this.#unlessPaused(channel.send("Runtime.globalLexicalScopeNames", { executionContextId: channel.contextId }));
-    const keys = await this.#unlessPaused(channel.send("Runtime.evaluate", {
-      expression: "Object.keys(globalThis)",
-      contextId: channel.contextId,
-      returnByValue: true,
-      throwOnSideEffect: true,
-    }));
+    const keys = await this.#unlessPaused(this.#withoutPausing(() =>
+      channel.send("Runtime.evaluate", {
+        expression: "Object.keys(globalThis)",
+        contextId: channel.contextId,
+        returnByValue: true,
+        throwOnSideEffect: true,
+        silent: true,
+      })
+    ));
     if (lexical === null || keys === null) return [];
     const added = Array.isArray((keys.result as RemoteObject | undefined)?.value)
       ? ((keys.result as RemoteObject).value as string[]).filter((n) => !channel.baselineGlobals.has(n))
       : [];
     const names = [...new Set([...(Array.isArray(lexical.names) ? lexical.names.map(String) : []), ...added])]
       .filter((n) => !KERNEL_GLOBALS.has(n) && !n.startsWith("__cdpk"));
+    const group = `cdpk-inspector-${++this.#inspectorGroupSeq}`;
     const variables: CdpParams[] = [];
-    for (const name of names) {
-      const res = await this.#unlessPaused(channel.send("Runtime.evaluate", {
-        expression: name,
-        contextId: channel.contextId,
-        throwOnSideEffect: true,
-      }));
-      if (res === null) return [];
-      if (!res.exceptionDetails && isRemoteObject(res.result)) variables.push(this.#variable(name, res.result));
+    try {
+      for (const name of names) {
+        const res = await this.#unlessPaused(this.#withoutPausing(() =>
+          channel.send("Runtime.evaluate", {
+            expression: name,
+            contextId: channel.contextId,
+            throwOnSideEffect: true,
+            silent: true,
+            objectGroup: group,
+          })
+        ));
+        if (res === null) {
+          this.#releaseObjectGroup(group);
+          return [];
+        }
+        if (!res.exceptionDetails && isRemoteObject(res.result)) {
+          const variable = await this.#variableFromRemote(name, res.result, "inspector", group, name, true);
+          if (variable === null) {
+            this.#releaseObjectGroup(group);
+            return [];
+          }
+          variables.push(variable);
+        }
+      }
+    } catch (err) {
+      this.#releaseObjectGroup(group);
+      throw err;
     }
+    const previous = this.#inspectorGroup;
+    this.#inspectorGroup = group;
+    if (previous) this.#releaseObjectGroup(previous);
     return variables;
   }
 
-  /** An expression's value: in a paused frame, or globally (side-effect free). */
-  async #valueOf(expression: string, frameId: unknown, pure: boolean): Promise<RemoteObject> {
+  /** An expression's value: in a paused frame, or globally (side-effect free when pure). */
+  async #valueOf(expression: string, frameId: unknown, pure: boolean, objectGroup?: string): Promise<RemoteObject> {
     const channel = this.#channel;
     if (!channel) throw new Error("no target to debug");
     // While paused, only a frame can evaluate: use the top one if none was named.
@@ -532,12 +842,32 @@ export class Debugger {
     // holds only weakly: YIELD and SETTLE close that window, as for cells
     // (#55, #329). A side-effect-free lookup can't await, so it uses a plain
     // evaluate.
+    const groupParam = objectGroup ? { objectGroup } : {};
     const res = frame
-      ? await channel.send("Debugger.evaluateOnCallFrame", { callFrameId: frame.callFrameId, expression, throwOnSideEffect: pure })
+      ? await channel.send("Debugger.evaluateOnCallFrame", {
+        callFrameId: frame.callFrameId,
+        expression,
+        throwOnSideEffect: pure,
+        ...(pure ? { silent: true } : {}),
+        ...groupParam,
+      })
       : pure
-      ? await channel.send("Runtime.evaluate", { expression, contextId: channel.contextId, throwOnSideEffect: true })
+      ? await this.#withoutPausing(() =>
+        channel.send("Runtime.evaluate", {
+          expression,
+          contextId: channel.contextId,
+          throwOnSideEffect: true,
+          silent: true,
+          ...groupParam,
+        })
+      )
       : await this.#withoutPausing(() =>
-        channel.send("Runtime.evaluate", { expression: YIELD + expression + SETTLE, contextId: channel.contextId, replMode: true })
+        channel.send("Runtime.evaluate", {
+          expression: YIELD + expression + SETTLE,
+          contextId: channel.contextId,
+          replMode: true,
+          ...groupParam,
+        })
       );
     if (isRecord(res.exceptionDetails)) {
       const exception = res.exceptionDetails.exception as RemoteObject | undefined;
@@ -547,30 +877,59 @@ export class Debugger {
     return res.result;
   }
 
-  async #evaluate(expression: string, frameId: unknown): Promise<CdpParams> {
-    const value = await this.#valueOf(expression, frameId, false);
-    const variable = this.#variable(expression, value);
-    return { result: variable.value, type: variable.type, variablesReference: variable.variablesReference };
+  async #evaluate(expression: string, frameId: unknown, context?: string, readOnly = false): Promise<CdpParams> {
+    const pure = readOnly || context === "watch" || context === "hover";
+    const inFrame = (typeof frameId === "number" ? this.#frames[frameId] : this.#stopped ? this.#frames[0] : undefined) !== undefined;
+    const kind: RefKind = inFrame ? "frame" : "eval";
+    const group = inFrame ? undefined : `cdpk-eval-${++this.#evalGroupSeq}`;
+    const trimmed = expression.trim();
+    const evalRoot = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(trimmed) ? trimmed : `(${trimmed})`;
+    try {
+      const value = await this.#valueOf(expression, frameId, pure, group);
+      const variable = await this.#variableFromRemote(expression, value, kind, group, evalRoot, false);
+      if (!variable) throw new Error("evaluation unavailable");
+      if (group) {
+        if (Number(variable.variablesReference) > 0) this.#trackEvalGroup(group);
+        else this.#releaseObjectGroup(group);
+      }
+      return {
+        result: variable.value,
+        type: variable.type,
+        variablesReference: variable.variablesReference,
+        ...(variable.indexedVariables !== undefined ? { indexedVariables: variable.indexedVariables } : {}),
+        ...(variable.namedVariables !== undefined ? { namedVariables: variable.namedVariables } : {}),
+        ...(variable.collectionKind !== undefined ? { collectionKind: variable.collectionKind } : {}),
+      };
+    } catch (err) {
+      if (group) this.#releaseObjectGroup(group);
+      throw err;
+    }
   }
 
   /** The rich variable viewer: the value's MIME bundle, as a cell would display it. */
   async #richInspect(name: string, frameId: unknown): Promise<CdpParams> {
     const channel = this.#channel;
     if (!channel) throw new Error("no target to debug");
-    const value = await this.#valueOf(name, frameId, true);
-    const arg = value.objectId ? { objectId: value.objectId } : { value: value.value };
-    // Synchronous: while the target is paused, no promise would settle.
-    const res = await this.#withoutPausing(() =>
-      channel.send("Runtime.callFunctionOn", {
-        functionDeclaration: "function (v) { return globalThis.__cdpk.richBundle(v); }",
-        arguments: [arg],
-        executionContextId: channel.contextId,
-        returnByValue: true,
-      })
-    );
-    const text = (res.result as RemoteObject | undefined)?.value;
-    const data: unknown = typeof text === "string" ? JSON.parse(text) : {};
-    return { data: isRecord(data) ? data : {}, metadata: {} };
+    const group = `cdpk-rich-${++this.#evalGroupSeq}`;
+    try {
+      const value = await this.#valueOf(name, frameId, true, group);
+      const arg = value.objectId ? { objectId: value.objectId } : { value: value.value };
+      // Synchronous: while the target is paused, no promise would settle.
+      const res = await this.#withoutPausing(() =>
+        channel.send("Runtime.callFunctionOn", {
+          functionDeclaration: "function (v) { return globalThis.__cdpk.richBundle(v); }",
+          arguments: [arg],
+          executionContextId: channel.contextId,
+          returnByValue: true,
+          silent: true,
+        })
+      );
+      const text = (res.result as RemoteObject | undefined)?.value;
+      const data: unknown = typeof text === "string" ? JSON.parse(text) : {};
+      return { data: isRecord(data) ? data : {}, metadata: {} };
+    } finally {
+      this.#releaseObjectGroup(group);
+    }
   }
 
   #source(args: CdpParams): CdpParams {

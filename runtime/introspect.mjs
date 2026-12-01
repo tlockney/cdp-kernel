@@ -38,22 +38,35 @@ function truncate(text, limit) {
   return text.length > limit ? `${text.slice(0, limit)}… (${text.length - limit} more characters)` : text;
 }
 
+function safeOwnData(obj, key) {
+  try {
+    const desc = Object.getOwnPropertyDescriptor(obj, key);
+    return desc && "value" in desc ? desc.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** "function add(a, b) {...}" -> "add(a, b)"; "class K {...}" -> "class K". */
 export function signatureOf(fn) {
+  const rawName = safeOwnData(fn, "name");
+  const fnName = typeof rawName === "string" ? rawName : "";
   let source;
   try {
     source = Function.prototype.toString.call(fn);
   } catch {
-    return `${fn.name || "anonymous"}(…)`;
+    return `${fnName || "anonymous"}(…)`;
   }
-  if (/^class\b/.test(source)) return `class ${fn.name || "(anonymous)"}`;
+  if (/^class\b/.test(source)) return `class ${fnName || "(anonymous)"}`;
   const params = /^[^(]*\(([^)]*)\)/.exec(source)?.[1];
   const native = /\{\s*\[native code\]\s*\}$/.test(source);
   // One line, however the parameters were spread over the source.
   const written = (params ?? "").replace(/\s+/g, " ").replace(/\s*,\s*/g, ", ").trim();
-  const args = native ? Array.from({ length: fn.length }, (_, i) => `arg${i}`).join(", ") : written;
+  const rawLen = safeOwnData(fn, "length");
+  const len = typeof rawLen === "number" && Number.isInteger(rawLen) && rawLen >= 0 ? Math.min(rawLen, 32) : 0;
+  const args = native ? Array.from({ length: len }, (_, i) => `arg${i}`).join(", ") : written;
   const arrow = !/^(?:async\s+)?function\b/.test(source) && /=>/.test(source.split("{")[0] ?? "");
-  const name = fn.name || (arrow ? "(arrow function)" : "anonymous");
+  const name = fnName || (arrow ? "(arrow function)" : "anonymous");
   const prefix = /^async\b/.test(source) ? "async " : "";
   return `${prefix}${name}(${args})`;
 }

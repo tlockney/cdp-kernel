@@ -13,6 +13,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJupyter } from "./display.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
+import { configureVariableInspector, describeVariableForCdp, sliceVariableForCdp } from "./variables.mjs";
 
 const isDeno = typeof globalThis.Deno?.version?.deno === "string";
 const isBun = typeof globalThis.Bun?.version === "string";
@@ -27,7 +28,8 @@ const cwdUrl = pathToFileURL(cwd.endsWith("/") ? cwd : cwd + "/");
 // Stand-in referrer for cell code, like Deno's ./$deno$jupyter_repl.mts.
 const replUrl = new URL("$cdpk$repl.mjs", cwdUrl);
 
-const { inspect, inspectPlain, readFile, writeOut, writeErr, readStdin } = await platform();
+const { inspect, inspectPlain, isProxy, isNativeError, readFile, writeOut, writeErr, readStdin } = await platform();
+configureVariableInspector({ isProxy, isNativeError });
 
 function base64(bytes) {
   let binary = "";
@@ -243,6 +245,9 @@ globalThis.__cdpk = {
     const bundle = jupyter.formatNow(value);
     return JSON.stringify(typeof bundle?.then === "function" ? { "text/plain": inspectPlain(value) } : bundle);
   },
+  // Variable inspector summaries, previews and paged/filtered/sorted slicing.
+  describeVariable: describeVariableForCdp,
+  sliceVariable: sliceVariableForCdp,
   // Frontend comm messages (#9), from the host's shell channel. Handlers
   // run after one macrotask, like cells, so interrupt can reach them.
   async commDispatch(msgType, content, metadata, buffers64, ownSignal) {
@@ -388,9 +393,12 @@ function writeAllSync(stream, bytes) {
 
 async function platform() {
   if (isDeno) {
+    const util = await import("node:util").catch(() => null);
     return {
       inspect: (v) => Deno.inspect(v, { colors: true, depth: 4 }),
       inspectPlain: (v) => Deno.inspect(v, { colors: false, depth: 2 }),
+      isProxy: util?.types?.isProxy,
+      isNativeError: util?.types?.isNativeError,
       readFile: (p) => Deno.readFileSync(p),
       // writeSync can write part of the buffer; a record must go out whole.
       writeOut: (s) => writeAllSync(Deno.stdout, ENC.encode(s)),
@@ -411,6 +419,8 @@ async function platform() {
   return {
     inspect: (v) => util.inspect(v, { colors: true, depth: 4 }),
     inspectPlain: (v) => util.inspect(v, { colors: false, depth: 2 }),
+    isProxy: util.types.isProxy,
+    isNativeError: util.types.isNativeError,
     readFile: (p) => fs.readFileSync(p),
     // Bound now: a cell or library that patches process.stdout.write to
     // capture output must not swallow message records (#271).

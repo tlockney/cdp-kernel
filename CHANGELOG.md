@@ -6,6 +6,13 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- The debugger's variable inspector now expands `Map` and `Set` entries,
+  omits array `length` noise, shows concise inline previews and
+  DataFrame/table dimensions without invoking getters, supports DAP
+  `start`/`count`/`filter` paging plus kernel-side `query`/`sortBy`/`sortDir`
+  and read-only `evaluate` (`readOnly: true` or `context` `"watch"`/`"hover"`),
+  and releases previous inspector CDP object groups on refresh
+  ([#556](https://github.com/tlockney/cdp-kernel/issues/556)).
 - `npm:` and `jsr:` imports on Node, Bun, workerd and celld now install each
   request into its own subdirectory under the package cache instead of sharing
   one `package.json`, avoiding `ERESOLVE` failures when cached packages declare
