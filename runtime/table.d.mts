@@ -42,6 +42,7 @@ export function isArrowTable(value: unknown): boolean;
 export function isPolarsFrame(value: unknown): boolean;
 export function isDuckDBResult(value: unknown): boolean;
 export function isTableLike(value: unknown): boolean;
+export function polarsDeclared(dtype: unknown): string | undefined;
 export function schemaType(declared: unknown): string | undefined;
 export function encodeValue(value: unknown, type: string, declared?: string): unknown;
 /** A time of day as `HH:MM:SS[.fraction]`, from a count in the declared type's unit (microseconds by default). */

@@ -7,7 +7,7 @@
 // No external imports: only sibling runtime modules that load in every target.
 
 import { signatureOf } from "./introspect.mjs";
-import { isArrowTable, isDuckDBResult, isPolarsFrame } from "./table.mjs";
+import { isArrowTable, isDuckDBResult, isPolarsFrame, polarsDeclared } from "./table.mjs";
 
 export const DEFAULT_PAGE = 500;
 export const MAX_PAGE = 1000;
@@ -16,26 +16,61 @@ export const MAX_SCAN = 200_000;
 const MAX_STRING_CHARS = 200;
 const MAX_PREVIEW_CHARS = 100;
 const MAX_PREVIEW_ITEMS = 4;
+const MAX_EXTRA_PROP_SCAN = 10_000;
 const FUNCTION_INTERNALS = new Set(["length", "name", "prototype", "arguments", "caller"]);
 const ERROR_PROPS = ["name", "message", "cause", "stack"];
 const mapEntryWrappers = new WeakSet();
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
-// Prototype brand checks and iterators captured at bootstrap time so a user
-// object shadowing `.entries`, `.size`, or `[Symbol.iterator]` cannot trigger
-// side effects or crash inspection.
+// Native V8/runtime Proxy and Error checks when available (Node 22.3+, Deno,
+// Bun), configurable from runtime/bootstrap.mjs without adding node:* imports
+// so this module still loads unchanged in browser and workerd targets.
+const builtinUtilTypes = (() => {
+  try {
+    return globalThis.process?.getBuiltinModule?.("node:util")?.types ?? null;
+  } catch {
+    return null;
+  }
+})();
+let detectProxy = typeof builtinUtilTypes?.isProxy === "function" ? builtinUtilTypes.isProxy : null;
+let detectNativeError = typeof Error.isError === "function"
+  ? Error.isError
+  : typeof builtinUtilTypes?.isNativeError === "function"
+  ? builtinUtilTypes.isNativeError
+  : null;
+
+/** Injects runtime-provided Proxy/Error detectors from bootstrap.mjs. */
+export function configureVariableInspector(options = {}) {
+  if (typeof options.isProxy === "function") detectProxy = options.isProxy;
+  if (typeof options.isNativeError === "function" && typeof Error.isError !== "function") {
+    detectNativeError = options.isNativeError;
+  }
+}
+
+// Prototype internal-slot getters and iterators captured at bootstrap time so a
+// user object shadowing `.entries`, `.size`, `[Symbol.toStringTag]`, or
+// `[Symbol.iterator]` cannot trigger side effects or crash inspection.
 const mapSizeGet = Object.getOwnPropertyDescriptor(Map.prototype, "size")?.get;
 const setSizeGet = Object.getOwnPropertyDescriptor(Set.prototype, "size")?.get;
 const mapEntries = Map.prototype.entries;
 const setValues = Set.prototype.values;
 const dateGetTime = Date.prototype.getTime;
 const dateToISOString = Date.prototype.toISOString;
-const regexpToString = RegExp.prototype.toString;
+const regExpSourceGet = Object.getOwnPropertyDescriptor(RegExp.prototype, "source")?.get;
+const REGEXP_FLAG_GETTERS = [
+  ["d", Object.getOwnPropertyDescriptor(RegExp.prototype, "hasIndices")?.get],
+  ["g", Object.getOwnPropertyDescriptor(RegExp.prototype, "global")?.get],
+  ["i", Object.getOwnPropertyDescriptor(RegExp.prototype, "ignoreCase")?.get],
+  ["m", Object.getOwnPropertyDescriptor(RegExp.prototype, "multiline")?.get],
+  ["s", Object.getOwnPropertyDescriptor(RegExp.prototype, "dotAll")?.get],
+  ["u", Object.getOwnPropertyDescriptor(RegExp.prototype, "unicode")?.get],
+  ["v", Object.getOwnPropertyDescriptor(RegExp.prototype, "unicodeSets")?.get],
+  ["y", Object.getOwnPropertyDescriptor(RegExp.prototype, "sticky")?.get],
+].filter(([, fn]) => typeof fn === "function");
 const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
 const typedArrayLengthGet = Object.getOwnPropertyDescriptor(typedArrayProto, "length")?.get;
 const arrayBufferByteLengthGet = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength")?.get;
 const dataViewByteLengthGet = Object.getOwnPropertyDescriptor(DataView.prototype, "byteLength")?.get;
-const objectToString = Object.prototype.toString;
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -43,8 +78,17 @@ function isObjectLike(value) {
   return value !== null && (typeof value === "object" || typeof value === "function");
 }
 
+function isProxy(value) {
+  if (!isObjectLike(value) || !detectProxy) return false;
+  try {
+    return detectProxy(value);
+  } catch {
+    return false;
+  }
+}
+
 function isArray(value) {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || isProxy(value)) return false;
   try {
     return Array.isArray(value);
   } catch {
@@ -53,9 +97,8 @@ function isArray(value) {
 }
 
 function isMap(value) {
-  if (typeof value !== "object" || value === null || !mapSizeGet) return false;
+  if (typeof value !== "object" || value === null || isProxy(value) || !mapSizeGet) return false;
   try {
-    if (!(value instanceof Map) && objectToString.call(value) !== "[object Map]") return false;
     mapSizeGet.call(value);
     return true;
   } catch {
@@ -64,9 +107,8 @@ function isMap(value) {
 }
 
 function isSet(value) {
-  if (typeof value !== "object" || value === null || !setSizeGet) return false;
+  if (typeof value !== "object" || value === null || isProxy(value) || !setSizeGet) return false;
   try {
-    if (!(value instanceof Set) && objectToString.call(value) !== "[object Set]") return false;
     setSizeGet.call(value);
     return true;
   } catch {
@@ -75,9 +117,8 @@ function isSet(value) {
 }
 
 function isTypedArray(value) {
-  if (typeof value !== "object" || value === null || !typedArrayLengthGet) return false;
+  if (typeof value !== "object" || value === null || isProxy(value) || !typedArrayLengthGet) return false;
   try {
-    if (!ArrayBuffer.isView(value) || value instanceof DataView) return false;
     typedArrayLengthGet.call(value);
     return true;
   } catch {
@@ -86,9 +127,8 @@ function isTypedArray(value) {
 }
 
 function isDate(value) {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || isProxy(value)) return false;
   try {
-    if (!(value instanceof Date) && objectToString.call(value) !== "[object Date]") return false;
     dateGetTime.call(value);
     return true;
   } catch {
@@ -97,18 +137,29 @@ function isDate(value) {
 }
 
 function isRegExp(value) {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== "object" || value === null || value === RegExp.prototype || isProxy(value) || !regExpSourceGet) {
+    return false;
+  }
   try {
-    return value instanceof RegExp || objectToString.call(value) === "[object RegExp]";
+    regExpSourceGet.call(value);
+    return true;
   } catch {
     return false;
   }
 }
 
+function formatRegExp(value) {
+  const src = regExpSourceGet.call(value);
+  let flags = "";
+  for (const [ch, getter] of REGEXP_FLAG_GETTERS) {
+    if (getter.call(value)) flags += ch;
+  }
+  return clipPreview(`/${src}/${flags}`);
+}
+
 function isArrayBuffer(value) {
-  if (typeof value !== "object" || value === null || !arrayBufferByteLengthGet) return false;
+  if (typeof value !== "object" || value === null || isProxy(value) || !arrayBufferByteLengthGet) return false;
   try {
-    if (!(value instanceof ArrayBuffer) && objectToString.call(value) !== "[object ArrayBuffer]") return false;
     arrayBufferByteLengthGet.call(value);
     return true;
   } catch {
@@ -117,9 +168,8 @@ function isArrayBuffer(value) {
 }
 
 function isDataView(value) {
-  if (typeof value !== "object" || value === null || !dataViewByteLengthGet) return false;
+  if (typeof value !== "object" || value === null || isProxy(value) || !dataViewByteLengthGet) return false;
   try {
-    if (!(value instanceof DataView) && objectToString.call(value) !== "[object DataView]") return false;
     dataViewByteLengthGet.call(value);
     return true;
   } catch {
@@ -128,12 +178,23 @@ function isDataView(value) {
 }
 
 function isError(value) {
-  if (typeof value !== "object" || value === null) return false;
-  try {
-    return value instanceof Error || objectToString.call(value) === "[object Error]";
-  } catch {
-    return false;
+  if (typeof value !== "object" || value === null || isProxy(value)) return false;
+  if (detectNativeError) {
+    try {
+      if (detectNativeError(value)) return true;
+    } catch {
+      // Fall through to prototype chain check.
+    }
   }
+  try {
+    for (let proto = Object.getPrototypeOf(value); proto !== null; proto = Object.getPrototypeOf(proto)) {
+      if (isProxy(proto)) return false;
+      if (proto === Error.prototype) return true;
+    }
+  } catch {
+    // Hostile prototype chain.
+  }
+  return false;
 }
 
 function makeMapEntry(key, value) {
@@ -147,6 +208,7 @@ function isMapEntryWrapper(value) {
 }
 
 function safeDescriptor(obj, key) {
+  if (isProxy(obj)) return undefined;
   try {
     return Object.getOwnPropertyDescriptor(obj, key);
   } catch {
@@ -154,7 +216,21 @@ function safeDescriptor(obj, key) {
   }
 }
 
+function lookupDataProp(obj, key) {
+  try {
+    for (let cur = obj; cur !== null && cur !== undefined; cur = Object.getPrototypeOf(cur)) {
+      if (isProxy(cur)) return undefined;
+      const desc = Object.getOwnPropertyDescriptor(cur, key);
+      if (desc !== undefined) return "value" in desc ? desc.value : undefined;
+    }
+  } catch {
+    // Hostile prototype chain.
+  }
+  return undefined;
+}
+
 function safeOwnKeys(obj) {
+  if (isProxy(obj)) return [];
   try {
     return Object.keys(obj);
   } catch {
@@ -163,12 +239,18 @@ function safeOwnKeys(obj) {
 }
 
 function ctorNameOf(obj) {
+  if (isProxy(obj)) return "Proxy";
   try {
     const proto = Object.getPrototypeOf(obj);
-    if (!proto) return "Object";
+    if (!proto || isProxy(proto)) return "Object";
     const desc = safeDescriptor(proto, "constructor");
     const ctor = desc && "value" in desc ? desc.value : undefined;
-    if (typeof ctor === "function" && ctor.name) return ctor.name;
+    if (typeof ctor === "function" && !isProxy(ctor)) {
+      const nameDesc = safeDescriptor(ctor, "name");
+      if (nameDesc && "value" in nameDesc && typeof nameDesc.value === "string" && nameDesc.value) {
+        return nameDesc.value;
+      }
+    }
   } catch {
     // Hostile or revoked proxy.
   }
@@ -180,9 +262,11 @@ function isArrayIndex(key, length) {
   return Number.isInteger(n) && n >= 0 && n < length && String(n) === key;
 }
 
-function namedKeysOf(value) {
+function namedKeysOf(value, forceArrayScan = false) {
+  if (isProxy(value)) return [];
   if (isArray(value)) {
     const len = value.length;
+    if (!forceArrayScan && len > MAX_EXTRA_PROP_SCAN) return [];
     return safeOwnKeys(value).filter((k) => !isArrayIndex(k, len));
   }
   if (typeof value === "function") {
@@ -205,33 +289,35 @@ function namedKeysOf(value) {
   return safeOwnKeys(value);
 }
 
-function polarsTypeLabel(dtype) {
-  try {
-    if (typeof dtype?.toJSON === "function") {
-      const json = dtype.toJSON();
-      const name = typeof json === "object" && json !== null ? json.DataType ?? Object.keys(json)[0] : json;
-      if (typeof name === "string") return name;
-      if (typeof name === "object" && name !== null) return Object.keys(name)[0] ?? "unknown";
-    }
-  } catch {
-    // Fall through.
-  }
-  return typeof dtype === "string" ? dtype : String(dtype ?? "unknown");
-}
-
-/** O(columns) schema summary for Arrow, Polars and DuckDB results without scanning rows. */
+/** O(columns) schema summary for Arrow, Polars and DuckDB results without scanning rows or invoking getters on plain objects. */
 function tableInfo(value) {
+  if (typeof value !== "object" || value === null || isProxy(value)) return null;
   try {
-    if (isArrowTable(value)) {
+    // Verify data-property method descriptors first so ordinary objects with
+    // `get schema()` or `get columnNames()` never have getters invoked.
+    if (typeof lookupDataProp(value, "getChild") === "function" && isArrowTable(value)) {
       const columns = value.schema.fields.map((f) => ({ name: String(f.name), type: String(f.type ?? "unknown") }));
       return { rows: value.numRows, columns, typeName: ctorNameOf(value) || "Table" };
     }
-    if (isPolarsFrame(value)) {
-      const columns = Object.entries(value.schema).map(([name, dtype]) => ({ name, type: polarsTypeLabel(dtype) }));
+    if (
+      typeof lookupDataProp(value, "head") === "function" &&
+      typeof lookupDataProp(value, "toRecords") === "function" &&
+      isPolarsFrame(value)
+    ) {
+      const columns = Object.entries(value.schema).map(([name, dtype]) => ({
+        name,
+        type: polarsDeclared(dtype) ?? String(dtype ?? "unknown"),
+      }));
       const rows = Number.isInteger(value.height) ? value.height : undefined;
       return { rows, columns, typeName: ctorNameOf(value) || "DataFrame" };
     }
-    if (isDuckDBResult(value)) {
+    if (
+      typeof lookupDataProp(value, "columnNames") === "function" &&
+      typeof lookupDataProp(value, "columnTypes") === "function" &&
+      typeof lookupDataProp(value, "getRowObjectsJS") === "function" &&
+      typeof lookupDataProp(value, "getRowsJS") === "function" &&
+      isDuckDBResult(value)
+    ) {
       const names = value.columnNames();
       const types = value.columnTypes();
       const columns = names.map((name, i) => ({ name: String(name), type: String(types[i] ?? "unknown") }));
@@ -276,25 +362,20 @@ export function previewValue(value, depth = 0, seen = new Set()) {
   if (t === "boolean") return String(value);
   if (t === "bigint") return `${value}n`;
   if (t === "symbol") return Symbol.prototype.toString.call(value);
+  if (isProxy(value)) return t === "function" ? "Proxy(function)" : "Proxy";
   if (t === "function") return `ƒ ${signatureOf(value)}`;
 
   if (seen.has(value)) return "[Circular]";
 
   if (isMapEntryWrapper(value)) {
-    return `${previewValue(value.key, 1, seen)} → ${previewValue(value.value, 1, seen)}`;
+    return clipPreview(`${previewValue(value.key, 1, seen)} → ${previewValue(value.value, 1, seen)}`);
   }
 
   if (isDate(value)) {
     const ms = dateGetTime.call(value);
     return Number.isNaN(ms) ? "Invalid Date" : dateToISOString.call(value);
   }
-  if (isRegExp(value)) return regexpToString.call(value);
-
-  const table = tableInfo(value);
-  if (table) {
-    const rowText = typeof table.rows === "number" ? table.rows.toLocaleString("en-US") : "?";
-    return `${table.typeName} · ${rowText}×${table.columns.length}`;
-  }
+  if (isRegExp(value)) return formatRegExp(value);
 
   if (isError(value)) {
     const nameDesc = safeDescriptor(value, "name");
@@ -318,6 +399,11 @@ export function previewValue(value, depth = 0, seen = new Set()) {
     if (isTypedArray(value)) return `${ctorNameOf(value)}(${typedArrayLengthGet.call(value)})`;
     if (isMap(value)) return `Map(${mapSizeGet.call(value).toLocaleString("en-US")})`;
     if (isSet(value)) return `Set(${setSizeGet.call(value).toLocaleString("en-US")})`;
+    const table = tableInfo(value);
+    if (table) {
+      const rowText = typeof table.rows === "number" ? table.rows.toLocaleString("en-US") : "?";
+      return `${table.typeName} · ${rowText}×${table.columns.length}`;
+    }
     const keys = safeOwnKeys(value);
     if (keys.length === 0) return "{}";
     const head = keys.slice(0, 2).join(", ");
@@ -375,6 +461,12 @@ export function previewValue(value, depth = 0, seen = new Set()) {
       return clipPreview(`{${parts.join(", ")}}`);
     }
 
+    const table = tableInfo(value);
+    if (table) {
+      const rowText = typeof table.rows === "number" ? table.rows.toLocaleString("en-US") : "?";
+      return `${table.typeName} · ${rowText}×${table.columns.length}`;
+    }
+
     const keys = safeOwnKeys(value);
     if (keys.length === 0) return "{}";
     const parts = [];
@@ -394,8 +486,8 @@ export function previewValue(value, depth = 0, seen = new Set()) {
 }
 
 /**
- * Full metadata summary for a single JS value, without invoking getters or
- * user iterators. Shared by inspectVariables, variables, and evaluate.
+ * Full metadata summary for a single JS value, without invoking getters,
+ * Proxy traps, or user iterators. Shared by inspectVariables, variables, and evaluate.
  */
 export function describeVariable(value) {
   if (value === null) return { value: "null", type: "null", collectionKind: "primitive", expandable: false };
@@ -404,6 +496,15 @@ export function describeVariable(value) {
   const t = typeof value;
   if (t !== "object" && t !== "function") {
     return { value: previewValue(value), type: t, collectionKind: "primitive", expandable: false };
+  }
+
+  if (isProxy(value)) {
+    return {
+      value: t === "function" ? "Proxy(function)" : "Proxy",
+      type: "Proxy",
+      collectionKind: "object",
+      expandable: false,
+    };
   }
 
   if (isMapEntryWrapper(value)) {
@@ -446,17 +547,6 @@ export function describeVariable(value) {
       collectionKind: "regexp",
       ...(own.length > 0 ? { namedVariables: own.length } : {}),
       expandable: own.length > 0,
-    };
-  }
-
-  const table = tableInfo(value);
-  if (table) {
-    return {
-      value: previewValue(value),
-      type: table.typeName,
-      collectionKind: "table",
-      namedVariables: table.columns.length,
-      expandable: table.columns.length > 0,
     };
   }
 
@@ -515,6 +605,19 @@ export function describeVariable(value) {
     };
   }
 
+  if (!isError(value)) {
+    const table = tableInfo(value);
+    if (table) {
+      return {
+        value: previewValue(value),
+        type: table.typeName,
+        collectionKind: "table",
+        namedVariables: table.columns.length,
+        expandable: table.columns.length > 0,
+      };
+    }
+  }
+
   const keys = namedKeysOf(value);
   return {
     value: previewValue(value),
@@ -548,7 +651,8 @@ function clampStart(start) {
 }
 
 function clampCount(count) {
-  if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return DEFAULT_PAGE;
+  // Per DAP VariablesArguments.count, missing or 0 returns all (capped to DEFAULT_PAGE here).
+  if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) return DEFAULT_PAGE;
   return Math.min(Math.floor(count), MAX_PAGE);
 }
 
@@ -603,22 +707,9 @@ function makeRawEntries(container, filter, parentExpr, limit) {
     return { entries, total: filter === "indexed" ? 0 : total, truncated };
   }
 
-  const table = tableInfo(container);
-  if (table) {
-    if (filter === "indexed") return { entries, total: 0, truncated };
-    total = table.columns.length;
-    const cap = Math.min(total, limit);
-    truncated = total > cap;
-    for (let i = 0; i < cap; i++) {
-      const col = table.columns[i];
-      entries.push({ name: col.name, sortKey: col.name, raw: col.type, entryKind: "column", column: true });
-    }
-    return { entries, total, truncated };
-  }
-
   if (isArray(container)) {
     const len = container.length;
-    const named = filter === "indexed" ? [] : namedKeysOf(container);
+    const named = filter === "indexed" ? [] : namedKeysOf(container, filter === "named");
     const indexedTotal = filter === "named" ? 0 : len;
     total = indexedTotal + named.length;
     const capIndexed = Math.min(indexedTotal, limit);
@@ -718,6 +809,19 @@ function makeRawEntries(container, filter, parentExpr, limit) {
     return { entries, total, truncated };
   }
 
+  const table = isError(container) ? null : tableInfo(container);
+  if (table) {
+    if (filter === "indexed") return { entries, total: 0, truncated };
+    total = table.columns.length;
+    const cap = Math.min(total, limit);
+    truncated = total > cap;
+    for (let i = 0; i < cap; i++) {
+      const col = table.columns[i];
+      entries.push({ name: col.name, sortKey: col.name, raw: col.type, entryKind: "column", column: true });
+    }
+    return { entries, total, truncated };
+  }
+
   // Plain Object, class instance, Error, Date/RegExp/Function with own props.
   if (filter === "indexed") return { entries, total: 0, truncated };
   const keys = namedKeysOf(container);
@@ -758,27 +862,9 @@ function fastSlice(container, filter, start, count, parentExpr) {
     return { total: 2, totalMatched: 2, truncated: false, items, refs };
   }
 
-  const table = tableInfo(container);
-  if (table) {
-    if (filter === "indexed") return { total: 0, totalMatched: 0, truncated: false, items, refs };
-    const total = table.columns.length;
-    for (let i = start; i < Math.min(end, total); i++) {
-      const col = table.columns[i];
-      items.push({
-        name: col.name,
-        value: col.type,
-        type: "column",
-        collectionKind: "primitive",
-        entryKind: "column",
-        expandable: false,
-      });
-    }
-    return { total, totalMatched: total, truncated: false, items, refs };
-  }
-
   if (isArray(container)) {
     const len = container.length;
-    const named = filter === "indexed" ? [] : namedKeysOf(container);
+    const named = filter === "indexed" ? [] : namedKeysOf(container, filter === "named");
     const indexedTotal = filter === "named" ? 0 : len;
     const total = indexedTotal + named.length;
     for (let i = start; i < Math.min(end, indexedTotal); i++) {
@@ -851,6 +937,24 @@ function fastSlice(container, filter, start, count, parentExpr) {
     return { total, totalMatched: total, truncated: false, items, refs };
   }
 
+  const table = isError(container) ? null : tableInfo(container);
+  if (table) {
+    if (filter === "indexed") return { total: 0, totalMatched: 0, truncated: false, items, refs };
+    const total = table.columns.length;
+    for (let i = start; i < Math.min(end, total); i++) {
+      const col = table.columns[i];
+      items.push({
+        name: col.name,
+        value: col.type,
+        type: "column",
+        collectionKind: "primitive",
+        entryKind: "column",
+        expandable: false,
+      });
+    }
+    return { total, totalMatched: total, truncated: false, items, refs };
+  }
+
   if (filter === "indexed") return { total: 0, totalMatched: 0, truncated: false, items, refs };
   const keys = namedKeysOf(container);
   const total = keys.length;
@@ -867,9 +971,12 @@ function fastSlice(container, filter, start, count, parentExpr) {
   return { total, totalMatched: total, truncated: false, items, refs };
 }
 
-function compareSortKeys(a, b) {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  return collator.compare(String(a), String(b));
+function compareSortKeys(a, b, sortDir) {
+  const aNan = typeof a === "number" && Number.isNaN(a);
+  const bNan = typeof b === "number" && Number.isNaN(b);
+  if (aNan || bNan) return aNan === bNan ? 0 : aNan ? 1 : -1;
+  if (typeof a === "number" && typeof b === "number") return sortDir * (a < b ? -1 : a > b ? 1 : 0);
+  return sortDir * collator.compare(String(a), String(b));
 }
 
 function compareSortValues(a, b, sortDir) {
@@ -877,15 +984,10 @@ function compareSortValues(a, b, sortDir) {
   if (a.accessor || b.accessor) return a.accessor === b.accessor ? 0 : a.accessor ? 1 : -1;
   const av = a.raw;
   const bv = b.raw;
-  const aNil = av === null || av === undefined;
-  const bNil = bv === null || bv === undefined;
+  const aNil = av === null || av === undefined || (typeof av === "number" && Number.isNaN(av));
+  const bNil = bv === null || bv === undefined || (typeof bv === "number" && Number.isNaN(bv));
   if (aNil || bNil) return aNil === bNil ? 0 : aNil ? 1 : -1;
-  if (typeof av === "number" && typeof bv === "number") {
-    const aNan = Number.isNaN(av);
-    const bNan = Number.isNaN(bv);
-    if (aNan || bNan) return aNan === bNan ? 0 : aNan ? 1 : -1;
-    return sortDir * (av - bv);
-  }
+  if (typeof av === "number" && typeof bv === "number") return sortDir * (av < bv ? -1 : av > bv ? 1 : 0);
   if (typeof av === "bigint" && typeof bv === "bigint") return sortDir * (av < bv ? -1 : av > bv ? 1 : 0);
   if (typeof av === "boolean" && typeof bv === "boolean") return sortDir * (Number(av) - Number(bv));
   a.preview ??= previewValue(av);
@@ -909,7 +1011,7 @@ export function sliceVariable(container, options = {}) {
   const parentExpr = typeof options.evaluateName === "string" && options.evaluateName ? options.evaluateName : undefined;
   const maxScan = typeof options.maxScan === "number" && options.maxScan > 0 ? Math.floor(options.maxScan) : MAX_SCAN;
 
-  if (!isObjectLike(container)) {
+  if (!isObjectLike(container) || isProxy(container)) {
     return { meta: { total: 0, totalMatched: 0, truncated: false, items: [] }, refs: [] };
   }
 
@@ -936,7 +1038,7 @@ export function sliceVariable(container, options = {}) {
   }
 
   if (sortBy === "key") {
-    matched = [...matched].sort((a, b) => sortDir * compareSortKeys(a.sortKey, b.sortKey));
+    matched = [...matched].sort((a, b) => compareSortKeys(a.sortKey, b.sortKey, sortDir));
   } else if (sortBy === "value") {
     matched = [...matched].sort((a, b) => compareSortValues(a, b, sortDir));
   }

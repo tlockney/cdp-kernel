@@ -548,6 +548,14 @@ export class Debugger {
   }
 
   async #describeRemoteValue(value: RemoteObject, guardPause: boolean): Promise<VariableSummary | null> {
+    if (value.subtype === "proxy") {
+      return {
+        value: value.type === "function" ? "Proxy(function)" : "Proxy",
+        type: "Proxy",
+        collectionKind: "object",
+        expandable: false,
+      };
+    }
     if (!value.objectId || (value.type !== "object" && value.type !== "function")) {
       return this.#fallbackSummary(value);
     }
@@ -710,6 +718,7 @@ export class Debugger {
   async #variablesFromScope(entry: RefEntry, args: CdpParams): Promise<CdpParams> {
     const channel = this.#channel;
     if (!channel) return { variables: [] };
+    if (args.filter === "indexed") return { variables: [], total: 0, totalMatched: 0 };
     const res = await channel.send("Runtime.getProperties", { objectId: entry.objectId, ownProperties: true });
     const props = Array.isArray(res.result) ? res.result as { name: string; value?: RemoteObject; enumerable?: boolean }[] : [];
     const filtered = props
@@ -736,7 +745,8 @@ export class Debugger {
     }
     const totalMatched = list.length;
     const start = typeof args.start === "number" && Number.isFinite(args.start) && args.start > 0 ? Math.floor(args.start) : 0;
-    const count = typeof args.count === "number" && Number.isFinite(args.count) && args.count >= 0 ? Math.min(Math.floor(args.count), 1000) : list.length;
+    // Per DAP VariablesArguments.count, missing or 0 returns all variables.
+    const count = typeof args.count === "number" && Number.isFinite(args.count) && args.count > 0 ? Math.min(Math.floor(args.count), 1000) : list.length;
     const page = list.slice(start, start + count);
     const variables: CdpParams[] = [];
     for (const p of page) {
@@ -788,28 +798,33 @@ export class Debugger {
       .filter((n) => !KERNEL_GLOBALS.has(n) && !n.startsWith("__cdpk"));
     const group = `cdpk-inspector-${++this.#inspectorGroupSeq}`;
     const variables: CdpParams[] = [];
-    for (const name of names) {
-      const res = await this.#unlessPaused(this.#withoutPausing(() =>
-        channel.send("Runtime.evaluate", {
-          expression: name,
-          contextId: channel.contextId,
-          throwOnSideEffect: true,
-          silent: true,
-          objectGroup: group,
-        })
-      ));
-      if (res === null) {
-        this.#releaseObjectGroup(group);
-        return [];
-      }
-      if (!res.exceptionDetails && isRemoteObject(res.result)) {
-        const variable = await this.#variableFromRemote(name, res.result, "inspector", group, name, true);
-        if (variable === null) {
+    try {
+      for (const name of names) {
+        const res = await this.#unlessPaused(this.#withoutPausing(() =>
+          channel.send("Runtime.evaluate", {
+            expression: name,
+            contextId: channel.contextId,
+            throwOnSideEffect: true,
+            silent: true,
+            objectGroup: group,
+          })
+        ));
+        if (res === null) {
           this.#releaseObjectGroup(group);
           return [];
         }
-        variables.push(variable);
+        if (!res.exceptionDetails && isRemoteObject(res.result)) {
+          const variable = await this.#variableFromRemote(name, res.result, "inspector", group, name, true);
+          if (variable === null) {
+            this.#releaseObjectGroup(group);
+            return [];
+          }
+          variables.push(variable);
+        }
       }
+    } catch (err) {
+      this.#releaseObjectGroup(group);
+      throw err;
     }
     const previous = this.#inspectorGroup;
     this.#inspectorGroup = group;
@@ -867,9 +882,11 @@ export class Debugger {
     const inFrame = (typeof frameId === "number" ? this.#frames[frameId] : this.#stopped ? this.#frames[0] : undefined) !== undefined;
     const kind: RefKind = inFrame ? "frame" : "eval";
     const group = inFrame ? undefined : `cdpk-eval-${++this.#evalGroupSeq}`;
+    const trimmed = expression.trim();
+    const evalRoot = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(trimmed) ? trimmed : `(${trimmed})`;
     try {
       const value = await this.#valueOf(expression, frameId, pure, group);
-      const variable = await this.#variableFromRemote(expression, value, kind, group, expression, false);
+      const variable = await this.#variableFromRemote(expression, value, kind, group, evalRoot, false);
       if (!variable) throw new Error("evaluation unavailable");
       if (group) {
         if (Number(variable.variablesReference) > 0) this.#trackEvalGroup(group);

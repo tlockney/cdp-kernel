@@ -92,13 +92,13 @@ already holds (`src/debugger.ts`):
   expressions cannot mutate runtime state.
 - **Variable inspection.** `runtime/variables.mjs` formats concise inline
   previews and expands `Map`, `Set`, `Array`, typed arrays, objects,
-  errors and table-like DataFrames without invoking getters or user
-  iterators. `variables` honors DAP `start`, `count` and `filter` paging
-  along with optional kernel-side `query`, `sortBy` and `sortDir`
-  (advertised via `supportsVariablePaging`, `supportsVariableFilter`,
-  `supportsVariableSort` and `supportsPureEvaluate` in `debugInfo` and
-  `initialize`). Inspector handles live in rotating CDP object groups
-  released on refresh.
+  errors and table-like DataFrames without invoking getters, Proxy traps or
+  user iterators. `variables` honors DAP `start`, `count` (with `0` meaning
+  all/default) and `filter` paging along with optional kernel-side `query`,
+  `sortBy` and `sortDir` (advertised via `supportsVariablePaging`,
+  `supportsVariableFilter`, `supportsVariableSort` and
+  `supportsPureEvaluate` in `debugInfo` and `initialize`). Inspector handles
+  live in rotating CDP object groups released on refresh.
 - **Interrupts.** To interrupt a cell stopped at a breakpoint, the kernel
   resumes it first, since a paused isolate runs nothing to terminate, then
   sends

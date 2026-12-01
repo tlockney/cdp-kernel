@@ -39,7 +39,23 @@ async function session(t: { after(fn: () => void): void }, runtime: "node" | "de
     const data = p.data as { description?: string } | undefined;
     pauses.push(`${String(p.reason)}${data?.description ? ` (${data.description.split("\n")[0]})` : ""}: ${frames.join(" < ")}`);
   });
-  await dbg.attachTarget(target.debug);
+  const cdpSent: { method: string; params?: Record<string, unknown> }[] = [];
+  const rawChannel = target.debug;
+  const spyChannel: DebugChannel = {
+    get contextId() {
+      return rawChannel.contextId;
+    },
+    get baselineGlobals() {
+      return rawChannel.baselineGlobals;
+    },
+    send(method, params) {
+      cdpSent.push({ method, params });
+      return rawChannel.send(method, params);
+    },
+    on: (event, listener) => rawChannel.on(event, listener),
+    withoutPausing: rawChannel.withoutPausing ? (call) => rawChannel.withoutPausing!(call) : undefined,
+  };
+  await dbg.attachTarget(spyChannel);
   const within = async <T>(what: string, promise: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stalled = new Promise<never>((_, reject) => {
@@ -68,7 +84,7 @@ async function session(t: { after(fn: () => void): void }, runtime: "node" | "de
   /** Runs a cell as the kernel does while debugging. */
   const run = (code: string): Promise<EvaluateResult> =>
     within(`running ${JSON.stringify(code)}`, dbg.started ? target.evaluate(dbg.cellScript(code, code)) : target.evaluate(target.transform(code, {})));
-  return { target, dbg, dap, request, next, run, within };
+  return { target, dbg, dap, cdpSent, request, next, run, within };
 }
 
 const CELL = [
@@ -272,8 +288,8 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal((await request("source", { source: { path: sourcePath } })).content, "1 + 1");
   });
 
-  test(`${runtime}: inspects large Maps, Sets, Arrays, getters, paging, filter/sort, and releases old refs`, { skip }, async (t) => {
-    const { request, run } = await session(t, runtime);
+  test(`${runtime}: inspects large Maps, Sets, Arrays, getters, Proxies, paging, filter/sort, and releases old refs`, { skip }, async (t) => {
+    const { cdpSent, request, run } = await session(t, runtime);
     const info = await request("debugInfo");
     assert.equal(info.supportsVariablePaging, true);
     assert.equal(info.supportsVariableFilter, true);
@@ -281,28 +297,42 @@ for (const runtime of ["node", "deno"] as const) {
     assert.equal(info.supportsPureEvaluate, true);
     const caps = await request("initialize");
     assert.equal(caps.supportsVariablePaging, true);
+    assert.equal(caps.supportsVariableFilter, true);
+    assert.equal(caps.supportsVariableSort, true);
     assert.equal(caps.supportsPureEvaluate, true);
 
     await run(`
       let getterRan = 0;
+      let proxyTraps = 0;
       const pilotIds = ["2223", "4351", "3076", "3839", "2498"];
       const bigMap = new Map(Array.from({ length: 5000 }, (_, i) => [\`route_\${i}\`, { id: i, score: 5000 - i }]));
       const objKeyMap = new Map([[{ code: "SEA" }, { count: 42 }]]);
       const airports = new Set(["SEA", "SFO", "LAX", "PDX"]);
       const created = new Date("2026-11-30T00:00:00.000Z");
       const guarded = { ok: 1, get boom() { getterRan++; return 99; } };
+      const guardedProxy = new Proxy({ secret: 1 }, new Proxy({}, {
+        get(_t, trap) {
+          return (...args) => { proxyTraps++; return Reflect[trap](...args); };
+        },
+      }));
     `);
 
     const globals = (await request("inspectVariables")).variables as DapMessage[];
     const byName = new Map(globals.map((v) => [String(v.name), v]));
 
-    // Array has inline preview, indexedVariables, and no length child.
+    // Live Proxy triggers zero traps on inspectVariables and readOnly evaluate.
+    assert.equal(byName.get("guardedProxy")?.type, "Proxy");
+    assert.equal(byName.get("guardedProxy")?.variablesReference, 0);
+    await request("evaluate", { expression: "guardedProxy", readOnly: true });
+    assert.equal((await request("evaluate", { expression: "proxyTraps", readOnly: true })).result, "0");
+
+    // Array has inline preview, indexedVariables, count: 0 returns all, and no length child.
     const arr = byName.get("pilotIds")!;
     assert.equal(arr.type, "Array");
     assert.equal(arr.indexedVariables, 5);
     assert.equal(arr.collectionKind, "array");
     assert.match(String(arr.value), /"2223"/);
-    const arrKids = (await request("variables", { variablesReference: arr.variablesReference })).variables as DapMessage[];
+    const arrKids = (await request("variables", { variablesReference: arr.variablesReference, count: 0 })).variables as DapMessage[];
     assert.deepEqual(arrKids.map((v) => v.name), ["0", "1", "2", "3", "4"]);
     assert.equal(arrKids[0].evaluateName, "pilotIds[0]");
 
@@ -360,15 +390,28 @@ for (const runtime of ["node", "deno"] as const) {
     const setPage = (await request("variables", { variablesReference: setVar.variablesReference, start: 1, count: 2 })).variables as DapMessage[];
     assert.deepEqual(setPage.map((v) => [v.name, v.value]), [["1", '"SFO"'], ["2", '"LAX"']]);
 
-    // A second inspectVariables releases the previous inspector group's refs.
+    // richInspectVariables releases its own temporary objectGroup over CDP.
+    const beforeRich = cdpSent.length;
+    await request("richInspectVariables", { variableName: "pilotIds" });
+    const richReleases = cdpSent.slice(beforeRich).filter((c) =>
+      c.method === "Runtime.releaseObjectGroup" && String(c.params?.objectGroup ?? "").startsWith("cdpk-rich-")
+    );
+    assert.ok(richReleases.length > 0, "richInspectVariables must send Runtime.releaseObjectGroup");
+
+    // A second inspectVariables sends Runtime.releaseObjectGroup for the previous group and drops its refs.
     const oldRef = bigMap.variablesReference;
+    const beforeRefresh = cdpSent.length;
     await request("inspectVariables");
+    const inspectorReleases = cdpSent.slice(beforeRefresh).filter((c) =>
+      c.method === "Runtime.releaseObjectGroup" && String(c.params?.objectGroup ?? "").startsWith("cdpk-inspector-")
+    );
+    assert.ok(inspectorReleases.length > 0, "inspectVariables refresh must send Runtime.releaseObjectGroup");
     const stale = (await request("variables", { variablesReference: oldRef })).variables as DapMessage[];
     assert.deepEqual(stale, []);
   });
 
-  test(`${runtime}: read-only evaluate allows pure transforms, blocks mutations, and returns expandable results`, { skip }, async (t) => {
-    const { dbg, dap, request, run } = await session(t, runtime);
+  test(`${runtime}: read-only evaluate allows pure transforms, blocks mutations, caps eval groups, and works while paused`, { skip }, async (t) => {
+    const { dbg, dap, cdpSent, request, next, run } = await session(t, runtime);
     await request("initialize");
     await request("attach");
     await request("setExceptionBreakpoints", { filters: ["caught"] });
@@ -388,22 +431,96 @@ for (const runtime of ["node", "deno"] as const) {
     const kids = (await request("variables", { variablesReference: derived.variablesReference })).variables as DapMessage[];
     assert.equal(kids.length, 1);
 
+    // Low-precedence expression parenthesizes child evaluateName.
+    const fallback = await request("evaluate", { expression: "pilotIds || []", context: "hover" });
+    const fbKids = (await request("variables", { variablesReference: fallback.variablesReference })).variables as DapMessage[];
+    assert.equal(fbKids[0].evaluateName, "(pilotIds || [])[0]");
+
     // Inspector refresh does not invalidate an eval ref.
     await request("inspectVariables");
     const stillAlive = (await request("variables", { variablesReference: derived.variablesReference })).variables as DapMessage[];
     assert.equal(stillAlive.length, 1);
 
-    // Mutating expression is rejected without modifying state or pausing on caught exceptions.
-    const pushReply = await dbg.handle({
-      type: "request",
-      seq: 500,
-      command: "evaluate",
-      arguments: { expression: 'pilotIds.push("9999")', readOnly: true },
-    });
-    assert.equal(pushReply.success, false);
-    assert.match(String(pushReply.message), /side-effect/i);
+    // Mutating expression is rejected in both readOnly and hover contexts without mutating or pausing.
+    for (const args of [
+      { expression: 'pilotIds.push("9999")', readOnly: true },
+      { expression: 'pilotIds.push("8888")', context: "hover" },
+    ]) {
+      const reply = await dbg.handle({ type: "request", seq: 500, command: "evaluate", arguments: args });
+      assert.equal(reply.success, false);
+      assert.match(String(reply.message), /side-effect/i);
+    }
     assert.ok(!dap.some((e) => e.event === "stopped"), "rejected pure eval must not pause on caught exceptions");
     assert.equal((await request("evaluate", { expression: "pilotIds.length", readOnly: true })).result, "3");
+
+    // FIFO eviction after MAX_EVAL_GROUPS (32) expandable evaluations releases oldest eval group over CDP.
+    const firstEvalRef = derived.variablesReference;
+    const beforeCap = cdpSent.length;
+    for (let i = 0; i < 33; i++) {
+      await request("evaluate", { expression: `({ idx: ${i} })`, readOnly: true });
+    }
+    const evalReleases = cdpSent.slice(beforeCap).filter((c) =>
+      c.method === "Runtime.releaseObjectGroup" && String(c.params?.objectGroup ?? "").startsWith("cdpk-eval-")
+    );
+    assert.ok(evalReleases.length >= 2, "exceeding MAX_EVAL_GROUPS must release oldest eval groups over CDP");
+    assert.deepEqual((await request("variables", { variablesReference: firstEvalRef })).variables, []);
+
+    // Paused frame: readOnly/hover evaluate enforces side-effect checks, scope supports query/sort/paging/filter/count:0, and containers expand.
+    const pauseCode = [
+      "function inspectHere() {",
+      "  let alpha = 10;",
+      "  const beta = 2;",
+      "  const gamma = new Map([['k1', 100], ['k2', 200]]);",
+      "  return alpha + beta + gamma.size;",
+      "}",
+      "inspectHere();",
+    ].join("\n");
+    const dumped = await request("dumpCell", { code: pauseCode });
+    await request("setBreakpoints", { source: { path: dumped.sourcePath }, breakpoints: [{ line: 5 }] });
+    const stopped = next("stopped");
+    const running = run(pauseCode);
+    await stopped;
+
+    const frames = (await request("stackTrace", { threadId: 1 })).stackFrames as DapMessage[];
+    const topFrameId = frames[0].id;
+
+    // Paused-frame pure read works; mutating evaluate with readOnly or context:"hover" fails without mutating alpha.
+    assert.equal((await request("evaluate", { expression: "alpha + beta", frameId: topFrameId, context: "hover" })).result, "12");
+    const pausedMut = await dbg.handle({
+      type: "request",
+      seq: 600,
+      command: "evaluate",
+      arguments: { expression: "alpha = 99", frameId: topFrameId, readOnly: true },
+    });
+    assert.equal(pausedMut.success, false);
+    assert.match(String(pausedMut.message), /side-effect/i);
+    assert.equal((await request("evaluate", { expression: "alpha", frameId: topFrameId, readOnly: true })).result, "10");
+
+    // Scope filtering, sorting, paging, count: 0, filter: "indexed", and expanding a Map while paused.
+    const scopes = (await request("scopes", { frameId: topFrameId })).scopes as DapMessage[];
+    const localScope = scopes[0];
+    const allLocal = await request("variables", { variablesReference: localScope.variablesReference, count: 0 });
+    assert.ok((allLocal.variables as DapMessage[]).length >= 3);
+    const indexedScope = await request("variables", { variablesReference: localScope.variablesReference, filter: "indexed" });
+    assert.deepEqual(indexedScope.variables, []);
+    const queriedScope = await request("variables", {
+      variablesReference: localScope.variablesReference,
+      query: "a",
+      sortBy: "key",
+      sortDir: "desc",
+      start: 0,
+      count: 2,
+    });
+    assert.equal(queriedScope.totalMatched, 3); // alpha, beta, gamma
+    assert.deepEqual((queriedScope.variables as DapMessage[]).map((v) => v.name), ["gamma", "beta"]);
+
+    const gammaVar = (queriedScope.variables as DapMessage[])[0];
+    assert.ok(Number(gammaVar.variablesReference) > 0);
+    const gammaKids = (await request("variables", { variablesReference: gammaVar.variablesReference })).variables as DapMessage[];
+    assert.deepEqual(gammaKids.map((v) => [v.name, v.value]), [['"k1"', "100"], ['"k2"', "200"]]);
+
+    await request("continue", { threadId: 1 });
+    assert.equal((await running).result.value, 14);
   });
 }
 

@@ -85,7 +85,7 @@ export function schemaType(declared) {
   return undefined;
 }
 
-function polarsDeclared(dtype) {
+export function polarsDeclared(dtype) {
   // Polars DataTypes only expose their name through toJSON().
   if (typeof dtype?.toJSON === "function") {
     const json = dtype.toJSON();
