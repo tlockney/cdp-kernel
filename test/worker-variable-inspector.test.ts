@@ -26,9 +26,6 @@ class EvaluatorWorker implements WorkerLike {
   #terminated = false;
   /** When true, ignores ping and holds eval/inspector ops (simulating a busy sync cell). */
   busy = false;
-  /** Holds replies for the named op until released manually (for in-flight exit race tests). */
-  holdOp: string | null = null;
-  readonly heldReplies: (() => void)[] = [];
   readonly context: Record<string, unknown>;
 
   constructor(preloadGlobals: Record<string, unknown> = {}) {
@@ -99,9 +96,7 @@ class EvaluatorWorker implements WorkerLike {
         }
         if (!this.#handle) throw new Error("not initialized");
         const reply = await this.#handle(req);
-        const send = () => this.#emit({ kind: "reply", id: req.id, ...reply });
-        if (this.holdOp === req.op) this.heldReplies.push(send);
-        else send();
+        this.#emit({ kind: "reply", id: req.id, ...reply });
       } catch (err) {
         this.#emit({ kind: "reply", id: req.id, failure: String((err as Error)?.stack ?? err) });
       }

@@ -234,13 +234,19 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   const singleQuoted = await handle({ op: "richInspectVariables", variableName: "lookup.get('alpha').nested" });
   assert.deepEqual(singleQuoted, { found: true, data: { "text/html": "<b>hi</b>" }, metadata: {} });
 
-  // Accessors, Proxies, shadowed Map.get, and non-Map .get() calls never trigger side effects.
+  // Accessors, Proxies (direct, prototype chain, and Map), shadowed Map.get, and non-Map .get() calls never trigger side effects.
   const lazyRich = await handle({ op: "richInspectVariables", variableName: "lazy" });
   assert.equal(lazyRich.found, false);
+  assert.match(String(lazyRich.message), /cannot inspect accessor property/);
   const proxyLeaf = await handle({ op: "richInspectVariables", variableName: "trapped" });
   assert.deepEqual(proxyLeaf, { found: true, data: { "text/plain": "Proxy" }, metadata: {} });
   const proxyTraverse = await handle({ op: "richInspectVariables", variableName: "trapped.secret" });
   assert.equal(proxyTraverse.found, false);
+  assert.match(String(proxyTraverse.message), /cannot traverse Proxy/);
+  scope.protoChild = Object.create(scope.trapped as object);
+  const protoProxy = await handle({ op: "richInspectVariables", variableName: "protoChild.secret" });
+  assert.equal(protoProxy.found, false);
+  assert.match(String(protoProxy.message), /cannot traverse Proxy/);
   let mapProxyTraps = 0;
   scope.proxiedMap = new Proxy(new Map([["k", "v"]]), new Proxy({}, {
     get(_t, trap) {
@@ -252,11 +258,13 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   }));
   const proxiedMapGet = await handle({ op: "richInspectVariables", variableName: 'proxiedMap.get("k")' });
   assert.equal(proxiedMapGet.found, false);
+  assert.match(String(proxiedMapGet.message), /cannot traverse Proxy/);
   assert.equal(mapProxyTraps, 0, "proxied Map.get fires zero traps");
   let evilCalled = 0;
   scope.evil = { get: () => { evilCalled++; return 1; } };
   const evilRich = await handle({ op: "richInspectVariables", variableName: "evil.get(1)" });
   assert.equal(evilRich.found, false);
+  assert.match(String(evilRich.message), /unsupported variable path/);
   (scope.lookup as Map<unknown, unknown> & { get: unknown }).get = () => {
     evilCalled++;
     return "hacked";
@@ -288,12 +296,24 @@ test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/ev
 
   const taggedArr = Object.assign([10, 20], { tag: "extra" });
   scope.taggedArr = taggedArr;
-  scope.nested = { sub: { val: 7 } };
+  scope.count = 42;
+  const nestedObj: Record<string, unknown> = { sub: { val: 7 } };
+  let nestedGetterCalls = 0;
+  Object.defineProperty(nestedObj, "boom", {
+    enumerable: true,
+    get() {
+      nestedGetterCalls++;
+      return 1;
+    },
+  });
+  scope.nested = nestedObj;
   scope.huge = new Array(200_005);
   scope.escapes = {
     'a"b\\c': "dbl-ok",
     "x'y\n\r\t\b\f\v\0AB😀": "sgl-ok",
+    "\0": "nul-trap",
   };
+  scope.indexTrap = { "01": "leading-zero-trap", "-1": "neg-trap" };
   scope.primMap = new Map<unknown, unknown>([
     [true, "T"],
     [false, "F"],
@@ -325,10 +345,11 @@ test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/ev
   // entry.evaluateName forwarding into nested children.
   const nestedRef = Number(byName.get("nested")?.variablesReference);
   const nestedKids = (await handle({ op: "variables", args: { variablesReference: nestedRef } })).variables as Record<string, unknown>[];
-  assert.equal(nestedKids[0].evaluateName, "nested.sub");
+  const subEntry = nestedKids.find((k) => k.name === "sub")!;
+  assert.equal(subEntry.evaluateName, "nested.sub");
   const subKids = (await handle({
     op: "variables",
-    args: { variablesReference: Number(nestedKids[0].variablesReference) },
+    args: { variablesReference: Number(subEntry.variablesReference) },
   })).variables as Record<string, unknown>[];
   assert.equal(subKids[0].evaluateName, "nested.sub.val");
 
@@ -366,20 +387,32 @@ test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/ev
     );
   }
 
-  // Invalid syntax, unclosed/bad escapes, and trailing tokens after `.ident` are rejected.
+  // Invalid syntax, unclosed/bad escapes, bad bracket indices, and trailing tokens after root/ident/bracket/.get()
+  // must all fail specifically as "unsupported variable path" (reason: "invalid"), not "missing" or "accessor".
   for (const bad of [
+    "count + 1",
     "nested.sub()",
+    "nested.boom()",
+    "nested.missing()",
     "nested.sub + 1",
     "nested.sub extra",
+    "taggedArr[0] + 1",
+    "primMap.get(true) + 1",
+    "indexTrap[01]",
+    "indexTrap[-1]",
     "escapes['unclosed",
     "escapes['\\xZZ']",
     "escapes['\\uZZZZ']",
+    "escapes['\\u{1234']",
+    "escapes['\\u{ZZ}']",
     "escapes['\\u{110000}']",
     "primMap.get(missingIdent)",
   ]) {
     const res = await handle({ op: "richInspectVariables", variableName: bad });
     assert.equal(res.found, false, `expected rejection for ${bad}`);
+    assert.match(String(res.message), /^unsupported variable path:/, `expected invalid reason for ${bad}, got ${String(res.message)}`);
   }
+  assert.equal(nestedGetterCalls, 0);
 });
 
 test("variable reference ring retains 4 snapshots and evicts older ones (#559)", async () => {
