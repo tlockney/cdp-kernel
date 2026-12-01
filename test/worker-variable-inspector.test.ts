@@ -24,6 +24,11 @@ class EvaluatorWorker implements WorkerLike {
   #error: ErrorListener[] = [];
   #handle: ReturnType<typeof createHandler> | null = null;
   #terminated = false;
+  /** When true, ignores ping and holds eval/inspector ops (simulating a busy sync cell). */
+  busy = false;
+  /** Holds replies for the named op until released manually (for in-flight exit race tests). */
+  holdOp: string | null = null;
+  readonly heldReplies: (() => void)[] = [];
   readonly context: Record<string, unknown>;
 
   constructor(preloadGlobals: Record<string, unknown> = {}) {
@@ -56,6 +61,7 @@ class EvaluatorWorker implements WorkerLike {
   postMessage(message: unknown): void {
     if (this.#terminated) return;
     const req = message as EvaluatorRequest & { id: number };
+    if (this.busy && req.op !== "info") return;
     queueMicrotask(async () => {
       try {
         if (req.op === "info") {
@@ -93,7 +99,9 @@ class EvaluatorWorker implements WorkerLike {
         }
         if (!this.#handle) throw new Error("not initialized");
         const reply = await this.#handle(req);
-        this.#emit({ kind: "reply", id: req.id, ...reply });
+        const send = () => this.#emit({ kind: "reply", id: req.id, ...reply });
+        if (this.holdOp === req.op) this.heldReplies.push(send);
+        else send();
       } catch (err) {
         this.#emit({ kind: "reply", id: req.id, failure: String((err as Error)?.stack ?? err) });
       }
@@ -234,6 +242,8 @@ test("KernelCore inspects user globals, pages/filters/sorts children, and format
 
   const listed = await k.debug("inspectVariables");
   assert.equal(listed.success, true);
+  assert.equal("kind" in (listed.body as Record<string, unknown>), false, "transport kind stripped");
+  assert.equal("id" in (listed.body as Record<string, unknown>), false, "transport id stripped");
   const vars = (listed.body as { variables: Record<string, unknown>[] }).variables;
   const byName = new Map(vars.map((v) => [String(v.name), v]));
   assert.ok(!byName.has("devicePreload"), "preload global excluded from user variables");
@@ -255,6 +265,8 @@ test("KernelCore inspects user globals, pages/filters/sorts children, and format
     count: 10,
   });
   assert.equal(filtered.success, true);
+  assert.equal("kind" in (filtered.body as Record<string, unknown>), false, "transport kind stripped");
+  assert.equal("id" in (filtered.body as Record<string, unknown>), false, "transport id stripped");
   assert.equal((filtered.body as { total: number }).total, 3);
   assert.equal((filtered.body as { totalMatched: number }).totalMatched, 1);
   assert.equal(((filtered.body as { variables: { name: string }[] }).variables)[0].name, "2");
@@ -262,6 +274,8 @@ test("KernelCore inspects user globals, pages/filters/sorts children, and format
   // Drill into Map entry and verify richInspectVariables resolves `.get("moon").badge` and `tbl`.
   const mapHtml = await k.debug("richInspectVariables", { variableName: 'index.get("moon").badge' });
   assert.equal(mapHtml.success, true);
+  assert.equal("kind" in (mapHtml.body as Record<string, unknown>), false, "transport kind stripped");
+  assert.equal("id" in (mapHtml.body as Record<string, unknown>), false, "transport id stripped");
   assert.equal(((mapHtml.body as { data: Record<string, unknown> }).data)["text/html"], "<b>Callisto</b>");
 
   const tblRich = await k.debug("richInspectVariables", { variableName: "tbl" });
@@ -271,6 +285,18 @@ test("KernelCore inspects user globals, pages/filters/sorts children, and format
 
   const getterRich = await k.debug("richInspectVariables", { variableName: "secretGetter" });
   assert.equal(getterRich.success, false);
+
+  // Truncated flag propagates cleanly through createVariableInspector and KernelCore.
+  await k.execute("const huge = new Array(200_005);");
+  const withHuge = await k.debug("inspectVariables");
+  const hugeRef = Number(
+    (withHuge.body as { variables: { name: string; variablesReference: number }[] }).variables.find(
+      (v) => v.name === "huge",
+    )?.variablesReference,
+  );
+  const hugePage = await k.debug("variables", { variablesReference: hugeRef, query: "nope" });
+  assert.equal(hugePage.success, true);
+  assert.equal((hugePage.body as { truncated?: boolean }).truncated, true);
 
   // Confirm getter was never invoked across inspectVariables + richInspectVariables.
   const after = await k.debug("inspectVariables");
@@ -310,6 +336,115 @@ test("variable references survive 3 sidebar refreshes and are invalidated on tar
   const live = await k.debug("variables", { variablesReference: freshRef });
   assert.equal(live.success, true);
   assert.equal(((live.body as { variables: { name: string }[] }).variables)[0].name, "z");
+});
+
+test("debug_request on a busy non-CDP target does not deadlock interrupt_request (#559)", async () => {
+  const k = createKernel();
+  await k.execute("const x = 1;");
+
+  // Start a busy synchronous cell in flight so `#running > 0` and the worker stops answering ping/inspector ops.
+  k.worker!.busy = true;
+  const busyCellId = k.channels.push("shell", "execute_request", {
+    code: "while (true) {}",
+    silent: false,
+    store_history: true,
+    allow_stdin: false,
+    stop_on_error: true,
+  });
+  while (!k.channels.published.some((m) => m.parentHeader.msg_id === busyCellId && m.header.msg_type === "execute_input")) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+
+  const dbgMsgId = k.channels.push("control", "debug_request", {
+    type: "request",
+    seq: 1,
+    command: "inspectVariables",
+    arguments: {},
+  });
+  const intMsgId = k.channels.push("control", "interrupt_request");
+
+  // interrupt_request must complete without waiting behind the stuck debug_request.
+  const intReply = await Promise.race([
+    k.channels.replyOf("interrupt_reply", intMsgId),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("interrupt_request deadlocked")), 2000)),
+  ]);
+  assert.equal((intReply.content as { status: string }).status, "ok");
+
+  // Both the busy cell and the abandoned debug_request settle cleanly once interrupt terminates the worker.
+  const dbgReply = await k.channels.replyOf("debug_reply", dbgMsgId);
+  assert.equal((dbgReply.content as { success: boolean }).success, false);
+  const execReply = await k.channels.replyOf("execute_reply", busyCellId);
+  assert.equal((execReply.content as { status: string }).status, "error");
+});
+
+test("in-flight inspectVariables and variables replies resolved after target exit are dropped (#559)", async () => {
+  const channels = new FakeChannels();
+  let resolveInspect!: (value: Record<string, unknown>) => void;
+  let resolveVariables!: (value: Record<string, unknown>) => void;
+  let exitTarget!: (code: number | null) => void;
+  const core = new KernelCore({
+    runtime: "browser",
+    version: "0.0.0-test",
+    channels,
+    typeStrip: "esbuild",
+    variableInspector: true,
+    launchTarget: async (events) => {
+      exitTarget = (code) => events.exit(code);
+      return {
+        runtime: "browser",
+        versions: { runtime: "", engine: "" },
+        transform: (code) => code,
+        evaluate: async () => ({ result: { type: "undefined" } }),
+        interrupt: async () => {},
+        flush: async () => {},
+        broadcastResult: async () => {},
+        format: async () => ({}),
+        dispatchComm: async () => ({ handled: false }),
+        describeError: async () => ({ name: "Error", message: "", stack: "" }),
+        propertyNames: async () => [],
+        lexicalNames: async () => [],
+        inspect: async () => null,
+        replyInput: () => {},
+        kill: () => {},
+        inspector: {
+          inspectVariables: () => new Promise((resolve) => (resolveInspect = resolve)),
+          variables: () => new Promise((resolve) => (resolveVariables = resolve)),
+          richInspectVariables: async () => ({ data: {}, metadata: {} }),
+        },
+      };
+    },
+    log: () => {},
+    exit: () => {},
+  });
+  void core.run();
+  // Ensure target has launched.
+  const execId = channels.push("shell", "execute_request", { code: "1", silent: false });
+  await channels.replyOf("execute_reply", execId);
+
+  const inspId = channels.push("control", "debug_request", {
+    type: "request",
+    seq: 1,
+    command: "inspectVariables",
+    arguments: {},
+  });
+  const varsId = channels.push("control", "debug_request", {
+    type: "request",
+    seq: 2,
+    command: "variables",
+    arguments: { variablesReference: 1 },
+  });
+  // Wait for both inspector promises to be in flight, then exit the target before resolving them.
+  while (!resolveInspect || !resolveVariables) await new Promise((r) => setTimeout(r, 5));
+  exitTarget(null);
+  resolveInspect({ variables: [{ name: "stale", value: "1", type: "number", variablesReference: 1 }] });
+  resolveVariables({ variables: [{ name: "child", value: "2", type: "number", variablesReference: 2 }], total: 1 });
+
+  const inspReply = (await channels.replyOf("debug_reply", inspId)).content as { success: boolean; body: { variables: unknown[] } };
+  const varsReply = (await channels.replyOf("debug_reply", varsId)).content as { success: boolean; body: { variables: unknown[] } };
+  assert.equal(inspReply.success, true);
+  assert.deepEqual(inspReply.body.variables, []);
+  assert.equal(varsReply.success, true);
+  assert.deepEqual(varsReply.body.variables, []);
 });
 
 test("KernelCore without variableInspector or debugger does not advertise variable_inspector", async () => {

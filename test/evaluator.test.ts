@@ -229,8 +229,10 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   assert.deepEqual(mapBig, { found: true, data: { "text/plain": "big" }, metadata: {} });
   const bracket = await handle({ op: "richInspectVariables", variableName: 'globalThis["my-var"].ok' });
   assert.deepEqual(bracket, { found: true, data: { "text/plain": "true" }, metadata: {} });
-  const singleQuoted = await handle({ op: "richInspectVariables", variableName: "items[2]" });
-  assert.deepEqual(singleQuoted, { found: true, data: { "text/plain": "30" }, metadata: {} });
+  const indexed = await handle({ op: "richInspectVariables", variableName: "items[2]" });
+  assert.deepEqual(indexed, { found: true, data: { "text/plain": "30" }, metadata: {} });
+  const singleQuoted = await handle({ op: "richInspectVariables", variableName: "lookup.get('alpha').nested" });
+  assert.deepEqual(singleQuoted, { found: true, data: { "text/html": "<b>hi</b>" }, metadata: {} });
 
   // Accessors, Proxies, shadowed Map.get, and non-Map .get() calls never trigger side effects.
   const lazyRich = await handle({ op: "richInspectVariables", variableName: "lazy" });
@@ -239,6 +241,18 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   assert.deepEqual(proxyLeaf, { found: true, data: { "text/plain": "Proxy" }, metadata: {} });
   const proxyTraverse = await handle({ op: "richInspectVariables", variableName: "trapped.secret" });
   assert.equal(proxyTraverse.found, false);
+  let mapProxyTraps = 0;
+  scope.proxiedMap = new Proxy(new Map([["k", "v"]]), new Proxy({}, {
+    get(_t, trap) {
+      return () => {
+        mapProxyTraps++;
+        throw new Error(`unexpected map proxy trap ${String(trap)}`);
+      };
+    },
+  }));
+  const proxiedMapGet = await handle({ op: "richInspectVariables", variableName: 'proxiedMap.get("k")' });
+  assert.equal(proxiedMapGet.found, false);
+  assert.equal(mapProxyTraps, 0, "proxied Map.get fires zero traps");
   let evilCalled = 0;
   scope.evil = { get: () => { evilCalled++; return 1; } };
   const evilRich = await handle({ op: "richInspectVariables", variableName: "evil.get(1)" });
@@ -252,6 +266,120 @@ test("inspectVariables lists user globals, excludes baseline/kernel globals, and
   assert.equal(getterCalls, 0);
   assert.equal(proxyTraps, 0);
   assert.equal(evilCalled, 0);
+});
+
+test("evaluator filters post-baseline kernel/__cdpk* globals, forwards filter/evaluateName/truncated, and parses all inspect paths (#559)", async () => {
+  const scope: Record<string, unknown> = {};
+  const shim: EvaluatorShim = {
+    broadcastResult() {},
+    describeError: () => "{}",
+    commDispatch: () => Promise.resolve(false),
+    barrier: () => 0,
+    inspectPath: () => null,
+    richBundle: (value) => JSON.stringify({ "text/plain": String(value) }),
+  };
+  // Baseline is empty; kernel globals and __cdpk_* are added AFTER createHandler.
+  const handle = createHandler(shim, () => undefined, { scope });
+  scope.jupyter = {};
+  scope.prompt = () => null;
+  scope.confirm = () => false;
+  scope.__cdpk_m0 = { temp: 1 };
+  scope.__cdpk_send = () => {};
+
+  const taggedArr = Object.assign([10, 20], { tag: "extra" });
+  scope.taggedArr = taggedArr;
+  scope.nested = { sub: { val: 7 } };
+  scope.huge = new Array(200_005);
+  scope.escapes = {
+    'a"b\\c': "dbl-ok",
+    "x'y\n\r\t\b\f\v\0AB😀": "sgl-ok",
+  };
+  scope.primMap = new Map<unknown, unknown>([
+    [true, "T"],
+    [false, "F"],
+    [null, "N"],
+    [undefined, "U"],
+    [0, "Z"],
+    [3.14, "PI"],
+    [-9n, "NEG"],
+    ['k"1\\2', "ESC"],
+  ]);
+
+  const listed = (await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[];
+  const byName = new Map(listed.map((v) => [String(v.name), v]));
+  assert.ok(!byName.has("jupyter"), "post-baseline KERNEL_GLOBALS filtered");
+  assert.ok(!byName.has("prompt"), "post-baseline prompt filtered");
+  assert.ok(!byName.has("confirm"), "post-baseline confirm filtered");
+  assert.ok(!byName.has("__cdpk_m0"), "post-baseline __cdpk* filtered");
+  assert.ok(!byName.has("__cdpk_send"), "post-baseline __cdpk_send filtered");
+
+  // args.filter ("indexed" vs "named") forwarding.
+  const arrRef = Number(byName.get("taggedArr")?.variablesReference);
+  const indexedOnly = await handle({ op: "variables", args: { variablesReference: arrRef, filter: "indexed" } });
+  assert.equal(indexedOnly.total, 2);
+  assert.deepEqual((indexedOnly.variables as { name: string }[]).map((v) => v.name), ["0", "1"]);
+  const namedOnly = await handle({ op: "variables", args: { variablesReference: arrRef, filter: "named" } });
+  assert.equal(namedOnly.total, 1);
+  assert.deepEqual((namedOnly.variables as { name: string }[]).map((v) => v.name), ["tag"]);
+
+  // entry.evaluateName forwarding into nested children.
+  const nestedRef = Number(byName.get("nested")?.variablesReference);
+  const nestedKids = (await handle({ op: "variables", args: { variablesReference: nestedRef } })).variables as Record<string, unknown>[];
+  assert.equal(nestedKids[0].evaluateName, "nested.sub");
+  const subKids = (await handle({
+    op: "variables",
+    args: { variablesReference: Number(nestedKids[0].variablesReference) },
+  })).variables as Record<string, unknown>[];
+  assert.equal(subKids[0].evaluateName, "nested.sub.val");
+
+  // truncated flag forwarded when scan exceeds MAX_SCAN.
+  const hugeRef = Number(byName.get("huge")?.variablesReference);
+  const hugePage = await handle({ op: "variables", args: { variablesReference: hugeRef, query: "nope" } });
+  assert.equal(hugePage.truncated, true);
+
+  // Double-quoted and single-quoted string escapes + all Map primitive key types.
+  assert.deepEqual(
+    await handle({ op: "richInspectVariables", variableName: 'escapes["a\\"b\\\\c"]' }),
+    { found: true, data: { "text/plain": "dbl-ok" }, metadata: {} },
+  );
+  assert.deepEqual(
+    await handle({
+      op: "richInspectVariables",
+      variableName: "escapes['x\\'y\\n\\r\\t\\b\\f\\v\\0\\x41\\u0042\\u{1F600}']",
+    }),
+    { found: true, data: { "text/plain": "sgl-ok" }, metadata: {} },
+  );
+  for (const [expr, expected] of [
+    ["primMap.get(true)", "T"],
+    ["primMap.get(false)", "F"],
+    ["primMap.get(null)", "N"],
+    ["primMap.get(undefined)", "U"],
+    ["primMap.get(-0)", "Z"],
+    ["primMap.get(3.14)", "PI"],
+    ["primMap.get(-9n)", "NEG"],
+    ['primMap.get("k\\"1\\\\2")', "ESC"],
+  ]) {
+    assert.deepEqual(
+      await handle({ op: "richInspectVariables", variableName: expr }),
+      { found: true, data: { "text/plain": expected }, metadata: {} },
+      expr,
+    );
+  }
+
+  // Invalid syntax, unclosed/bad escapes, and trailing tokens after `.ident` are rejected.
+  for (const bad of [
+    "nested.sub()",
+    "nested.sub + 1",
+    "nested.sub extra",
+    "escapes['unclosed",
+    "escapes['\\xZZ']",
+    "escapes['\\uZZZZ']",
+    "escapes['\\u{110000}']",
+    "primMap.get(missingIdent)",
+  ]) {
+    const res = await handle({ op: "richInspectVariables", variableName: bad });
+    assert.equal(res.found, false, `expected rejection for ${bad}`);
+  }
 });
 
 test("variable reference ring retains 4 snapshots and evicts older ones (#559)", async () => {

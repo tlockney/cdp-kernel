@@ -857,9 +857,16 @@ export class KernelCore {
   async #handleControl(msg: KernelMessage, peer: string): Promise<void> {
     // A frontend polls usage, and measuring can take a moment (`ps` on
     // macOS): answer it beside the queue, so an interrupt or shutdown
-    // never waits behind a poll (#409).
-    if (msg.header.msg_type === "usage_request") {
-      void this.#handleControlRequest(msg, peer).catch((err) => this.#log(`usage_request failed: ${err}`));
+    // never waits behind a poll (#409). On single-threaded non-CDP targets
+    // (browser, bun, workerd, celld), a variable-inspector debug_request
+    // queues behind a busy cell or blocking prompt(), so dispatch it beside
+    // the control queue too so interrupt_request and shutdown_request are
+    // never deadlocked (#559).
+    if (
+      msg.header.msg_type === "usage_request" ||
+      (msg.header.msg_type === "debug_request" && this.#debugger === null)
+    ) {
+      void this.#handleControlRequest(msg, peer).catch((err) => this.#log(`${msg.header.msg_type} failed: ${err}`));
       return;
     }
     return this.#handleControlRequest(msg, peer);

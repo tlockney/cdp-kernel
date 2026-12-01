@@ -208,7 +208,11 @@ host tells the two cases apart with a `ping` request:
 
 See [Interrupts](integrations.md#interrupts) for a diagram.
 
-## No debugger
+## No step debugger
 
-JupyterLab's debugger needs V8's `Debugger` domain, which only the CDP
-targets expose, so the Bun kernelspec doesn't advertise one.
+JupyterLab's step debugger needs V8's `Debugger` domain, which only the CDP
+targets expose, so the Bun kernelspec doesn't advertise `debugger: true`.
+Read-only variable inspection (`inspectVariables`, paged/filtered/sorted
+`variables`, and `richInspectVariables`) is still supported and advertised
+via `"variable_inspector"` in `kernel_info_reply.supported_features`
+([Debugger](debugger.md)).
