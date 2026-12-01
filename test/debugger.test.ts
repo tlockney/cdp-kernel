@@ -271,6 +271,140 @@ for (const runtime of ["node", "deno"] as const) {
     const { sourcePath } = await request("dumpCell", { code: "1 + 1" });
     assert.equal((await request("source", { source: { path: sourcePath } })).content, "1 + 1");
   });
+
+  test(`${runtime}: inspects large Maps, Sets, Arrays, getters, paging, filter/sort, and releases old refs`, { skip }, async (t) => {
+    const { request, run } = await session(t, runtime);
+    const info = await request("debugInfo");
+    assert.equal(info.supportsVariablePaging, true);
+    assert.equal(info.supportsVariableFilter, true);
+    assert.equal(info.supportsVariableSort, true);
+    assert.equal(info.supportsPureEvaluate, true);
+    const caps = await request("initialize");
+    assert.equal(caps.supportsVariablePaging, true);
+    assert.equal(caps.supportsPureEvaluate, true);
+
+    await run(`
+      let getterRan = 0;
+      const pilotIds = ["2223", "4351", "3076", "3839", "2498"];
+      const bigMap = new Map(Array.from({ length: 5000 }, (_, i) => [\`route_\${i}\`, { id: i, score: 5000 - i }]));
+      const objKeyMap = new Map([[{ code: "SEA" }, { count: 42 }]]);
+      const airports = new Set(["SEA", "SFO", "LAX", "PDX"]);
+      const created = new Date("2026-11-30T00:00:00.000Z");
+      const guarded = { ok: 1, get boom() { getterRan++; return 99; } };
+    `);
+
+    const globals = (await request("inspectVariables")).variables as DapMessage[];
+    const byName = new Map(globals.map((v) => [String(v.name), v]));
+
+    // Array has inline preview, indexedVariables, and no length child.
+    const arr = byName.get("pilotIds")!;
+    assert.equal(arr.type, "Array");
+    assert.equal(arr.indexedVariables, 5);
+    assert.equal(arr.collectionKind, "array");
+    assert.match(String(arr.value), /"2223"/);
+    const arrKids = (await request("variables", { variablesReference: arr.variablesReference })).variables as DapMessage[];
+    assert.deepEqual(arrKids.map((v) => v.name), ["0", "1", "2", "3", "4"]);
+    assert.equal(arrKids[0].evaluateName, "pilotIds[0]");
+
+    // Date has no dead expand chevron.
+    assert.equal(byName.get("created")?.variablesReference, 0);
+
+    // Getter never runs on inspectVariables or variables.
+    const guarded = byName.get("guarded")!;
+    const guardedKids = (await request("variables", { variablesReference: guarded.variablesReference })).variables as DapMessage[];
+    assert.equal(guardedKids.find((v) => v.name === "boom")?.type, "getter");
+    assert.equal((await request("evaluate", { expression: "getterRan", readOnly: true })).result, "0");
+
+    // 5,000-entry Map pages cleanly and supports nested expansion, filter and sort.
+    const bigMap = byName.get("bigMap")!;
+    assert.equal(bigMap.type, "Map");
+    assert.equal(bigMap.indexedVariables, 5000);
+    assert.ok(Number(bigMap.variablesReference) > 0);
+
+    const page2 = await request("variables", { variablesReference: bigMap.variablesReference, start: 50, count: 25 });
+    assert.equal(page2.total, 5000);
+    assert.equal(page2.totalMatched, 5000);
+    const page2Vars = page2.variables as DapMessage[];
+    assert.equal(page2Vars.length, 25);
+    assert.equal(page2Vars[0].name, '"route_50"');
+    assert.equal(page2Vars[0].entryKind, "map-entry");
+    assert.equal(page2Vars[0].evaluateName, 'bigMap.get("route_50")');
+    assert.ok(Number(page2Vars[0].variablesReference) > 0);
+    const nested = (await request("variables", { variablesReference: page2Vars[0].variablesReference })).variables as DapMessage[];
+    assert.deepEqual(nested.map((v) => [v.name, v.value]), [["id", "50"], ["score", "4950"]]);
+
+    // Kernel-side filter across all 5,000 entries + key sort descending.
+    const filtered = await request("variables", {
+      variablesReference: bigMap.variablesReference,
+      query: "route_499",
+      sortBy: "key",
+      sortDir: "desc",
+      start: 0,
+      count: 5,
+    });
+    assert.equal(filtered.total, 5000);
+    assert.equal(filtered.totalMatched, 11); // route_499 + route_4990..route_4999
+    assert.equal((filtered.variables as DapMessage[])[0].name, '"route_4999"');
+
+    // Non-primitive Map keys expand to { key, value }.
+    const objMap = byName.get("objKeyMap")!;
+    const objEntries = (await request("variables", { variablesReference: objMap.variablesReference })).variables as DapMessage[];
+    assert.equal(objEntries.length, 1);
+    assert.equal(objEntries[0].entryKind, "map-entry-object-key");
+    const kv = (await request("variables", { variablesReference: objEntries[0].variablesReference })).variables as DapMessage[];
+    assert.deepEqual(kv.map((v) => v.name), ["key", "value"]);
+
+    // Set expands cleanly.
+    const setVar = byName.get("airports")!;
+    assert.equal(setVar.indexedVariables, 4);
+    const setPage = (await request("variables", { variablesReference: setVar.variablesReference, start: 1, count: 2 })).variables as DapMessage[];
+    assert.deepEqual(setPage.map((v) => [v.name, v.value]), [["1", '"SFO"'], ["2", '"LAX"']]);
+
+    // A second inspectVariables releases the previous inspector group's refs.
+    const oldRef = bigMap.variablesReference;
+    await request("inspectVariables");
+    const stale = (await request("variables", { variablesReference: oldRef })).variables as DapMessage[];
+    assert.deepEqual(stale, []);
+  });
+
+  test(`${runtime}: read-only evaluate allows pure transforms, blocks mutations, and returns expandable results`, { skip }, async (t) => {
+    const { dbg, dap, request, run } = await session(t, runtime);
+    await request("initialize");
+    await request("attach");
+    await request("setExceptionBreakpoints", { filters: ["caught"] });
+    await run(`
+      const pilotIds = ["2223", "4351", "3076"];
+      const routes = new Map([["SEA→SFO", { delay: 10 }], ["SFO→JFK", { delay: 35 }]]);
+    `);
+
+    // Pure map/filter/cast expression succeeds and returns expandable result.
+    const derived = await request("evaluate", {
+      expression: "[...routes.entries()].filter(([, v]) => v.delay > 20)",
+      context: "watch",
+    });
+    assert.equal(derived.type, "Array");
+    assert.equal(derived.indexedVariables, 1);
+    assert.ok(Number(derived.variablesReference) > 0);
+    const kids = (await request("variables", { variablesReference: derived.variablesReference })).variables as DapMessage[];
+    assert.equal(kids.length, 1);
+
+    // Inspector refresh does not invalidate an eval ref.
+    await request("inspectVariables");
+    const stillAlive = (await request("variables", { variablesReference: derived.variablesReference })).variables as DapMessage[];
+    assert.equal(stillAlive.length, 1);
+
+    // Mutating expression is rejected without modifying state or pausing on caught exceptions.
+    const pushReply = await dbg.handle({
+      type: "request",
+      seq: 500,
+      command: "evaluate",
+      arguments: { expression: 'pilotIds.push("9999")', readOnly: true },
+    });
+    assert.equal(pushReply.success, false);
+    assert.match(String(pushReply.message), /side-effect/i);
+    assert.ok(!dap.some((e) => e.event === "stopped"), "rejected pure eval must not pause on caught exceptions");
+    assert.equal((await request("evaluate", { expression: "pilotIds.length", readOnly: true })).result, "3");
+  });
 }
 
 test("the debugger's cell files are removed when the kernel exits", () => {

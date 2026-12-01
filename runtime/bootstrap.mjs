@@ -13,6 +13,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createJupyter } from "./display.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
+import { describeVariableForCdp, sliceVariableForCdp } from "./variables.mjs";
 
 const isDeno = typeof globalThis.Deno?.version?.deno === "string";
 const isBun = typeof globalThis.Bun?.version === "string";
@@ -243,6 +244,9 @@ globalThis.__cdpk = {
     const bundle = jupyter.formatNow(value);
     return JSON.stringify(typeof bundle?.then === "function" ? { "text/plain": inspectPlain(value) } : bundle);
   },
+  // Variable inspector summaries, previews and paged/filtered/sorted slicing.
+  describeVariable: describeVariableForCdp,
+  sliceVariable: sliceVariableForCdp,
   // Frontend comm messages (#9), from the host's shell channel. Handlers
   // run after one macrotask, like cells, so interrupt can reach them.
   async commDispatch(msgType, content, metadata, buffers64, ownSignal) {
