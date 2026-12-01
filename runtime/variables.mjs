@@ -53,6 +53,8 @@ export function configureVariableInspector(options = {}) {
 const mapSizeGet = Object.getOwnPropertyDescriptor(Map.prototype, "size")?.get;
 const setSizeGet = Object.getOwnPropertyDescriptor(Set.prototype, "size")?.get;
 const mapEntries = Map.prototype.entries;
+const mapHas = Map.prototype.has;
+const mapGet = Map.prototype.get;
 const setValues = Set.prototype.values;
 const dateGetTime = Date.prototype.getTime;
 const dateToISOString = Date.prototype.toISOString;
@@ -1075,4 +1077,230 @@ export function sliceVariableForCdp(container, options = {}) {
 /** Convenience wrapper for CDP Runtime.callFunctionOn: returns JSON description for one value. */
 export function describeVariableForCdp(value) {
   return JSON.stringify(describeVariable(value));
+}
+
+/** True when `value` is a Proxy according to the configured runtime detector. */
+export function isProxyValue(value) {
+  return isProxy(value);
+}
+
+function lookupInspectProperty(target, key) {
+  if (target === null || target === undefined) return { found: false, reason: "missing", name: key };
+  if (isProxy(target)) return { found: false, reason: "proxy", name: key };
+  let cur;
+  try {
+    cur = Object(target);
+  } catch {
+    return { found: false, reason: "missing", name: key };
+  }
+  while (cur !== null) {
+    if (isProxy(cur)) return { found: false, reason: "proxy", name: key };
+    let desc;
+    try {
+      desc = Object.getOwnPropertyDescriptor(cur, key);
+    } catch {
+      return { found: false, reason: "missing", name: key };
+    }
+    if (desc !== undefined) {
+      if (!("value" in desc)) return { found: false, reason: "accessor", name: key };
+      return { found: true, value: desc.value };
+    }
+    try {
+      cur = Object.getPrototypeOf(cur);
+    } catch {
+      return { found: false, reason: "missing", name: key };
+    }
+  }
+  return { found: false, reason: "missing", name: key };
+}
+
+function parseQuotedString(text, start) {
+  const quote = text[start];
+  if (quote !== '"' && quote !== "'") return null;
+  let i = start + 1;
+  if (quote === '"') {
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        try {
+          return { value: JSON.parse(text.slice(start, i + 1)), end: i + 1 };
+        } catch {
+          return null;
+        }
+      }
+      i++;
+    }
+    return null;
+  }
+  let out = "";
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "\\") {
+      if (i + 1 >= text.length) return null;
+      const next = text[i + 1];
+      if (next === "'" || next === '"' || next === "\\") {
+        out += next;
+        i += 2;
+      } else if (next === "n") {
+        out += "\n";
+        i += 2;
+      } else if (next === "r") {
+        out += "\r";
+        i += 2;
+      } else if (next === "t") {
+        out += "\t";
+        i += 2;
+      } else if (next === "b") {
+        out += "\b";
+        i += 2;
+      } else if (next === "f") {
+        out += "\f";
+        i += 2;
+      } else if (next === "v") {
+        out += "\v";
+        i += 2;
+      } else if (next === "0") {
+        out += "\0";
+        i += 2;
+      } else if (next === "x") {
+        const hex = text.slice(i + 2, i + 4);
+        if (!/^[0-9a-fA-F]{2}$/.test(hex)) return null;
+        out += String.fromCharCode(parseInt(hex, 16));
+        i += 4;
+      } else if (next === "u") {
+        if (text[i + 2] === "{") {
+          const close = text.indexOf("}", i + 3);
+          if (close === -1) return null;
+          const hex = text.slice(i + 3, close);
+          if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
+          const cp = parseInt(hex, 16);
+          if (cp > 0x10ffff) return null;
+          out += String.fromCodePoint(cp);
+          i = close + 1;
+        } else {
+          const hex = text.slice(i + 2, i + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+          out += String.fromCharCode(parseInt(hex, 16));
+          i += 6;
+        }
+      } else {
+        out += next;
+        i += 2;
+      }
+      continue;
+    }
+    if (ch === "'") return { value: out, end: i + 1 };
+    out += ch;
+    i++;
+  }
+  return null;
+}
+
+function parseMapPrimitiveArg(text, start) {
+  let i = start;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (i >= text.length) return null;
+  if (text[i] === '"' || text[i] === "'") return parseQuotedString(text, i);
+  const tail = text.slice(i);
+  const kw = /^(true|false|null|undefined)(?=[\s)])/.exec(tail);
+  if (kw) {
+    const val = kw[1] === "true" ? true : kw[1] === "false" ? false : kw[1] === "null" ? null : undefined;
+    return { value: val, end: i + kw[1].length };
+  }
+  const big = /^(-?\d+)n(?=[\s)])/.exec(tail);
+  if (big) {
+    try {
+      return { value: BigInt(big[1]), end: i + big[0].length };
+    } catch {
+      return null;
+    }
+  }
+  const num = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?=[\s)])/.exec(tail);
+  if (num) {
+    const n = Number(num[0]);
+    if (!Number.isFinite(n)) return null;
+    return { value: n, end: i + num[0].length };
+  }
+  return null;
+}
+
+/**
+ * Resolves a variable inspect path (`foo`, `a.b[0]["k"].get("m")`) from `root`
+ * without executing code, invoking getters, or firing Proxy traps.
+ */
+export function resolveInspectPath(expr, root = globalThis) {
+  if (typeof expr !== "string") return { found: false, reason: "invalid" };
+  const s = expr.trim();
+  if (!s) return { found: false, reason: "invalid" };
+  const rootMatch = /^[A-Za-z_$][\w$]*/.exec(s);
+  if (!rootMatch) return { found: false, reason: "invalid" };
+  const rootName = rootMatch[0];
+  let pos = rootName.length;
+  let cur;
+  if (rootName === "globalThis" && safeDescriptor(root, "globalThis") === undefined) {
+    cur = root;
+  } else {
+    const first = lookupInspectProperty(root, rootName);
+    if (!first.found) return first;
+    cur = first.value;
+  }
+
+  while (pos < s.length) {
+    const ch = s[pos];
+    if (ch === ".") {
+      pos++;
+      const identMatch = /^[A-Za-z_$][\w$]*/.exec(s.slice(pos));
+      if (!identMatch) return { found: false, reason: "invalid" };
+      const ident = identMatch[0];
+      pos += ident.length;
+      if (ident === "get" && s[pos] === "(") {
+        pos++;
+        const arg = parseMapPrimitiveArg(s, pos);
+        if (!arg) return { found: false, reason: "invalid" };
+        pos = arg.end;
+        while (pos < s.length && /\s/.test(s[pos])) pos++;
+        if (s[pos] !== ")") return { found: false, reason: "invalid" };
+        pos++;
+        if (isProxy(cur)) return { found: false, reason: "proxy", name: "get" };
+        if (!isMap(cur)) return { found: false, reason: "invalid" };
+        if (!mapHas.call(cur, arg.value)) return { found: false, reason: "missing" };
+        cur = mapGet.call(cur, arg.value);
+        continue;
+      }
+      if (pos < s.length && s[pos] !== "." && s[pos] !== "[") {
+        return { found: false, reason: "invalid" };
+      }
+      const step = lookupInspectProperty(cur, ident);
+      if (!step.found) return step;
+      cur = step.value;
+    } else if (ch === "[") {
+      pos++;
+      while (pos < s.length && /\s/.test(s[pos])) pos++;
+      let key;
+      if (s[pos] === '"' || s[pos] === "'") {
+        const parsed = parseQuotedString(s, pos);
+        if (!parsed) return { found: false, reason: "invalid" };
+        key = parsed.value;
+        pos = parsed.end;
+      } else {
+        const idxMatch = /^(?:0|[1-9]\d*)/.exec(s.slice(pos));
+        if (!idxMatch) return { found: false, reason: "invalid" };
+        key = idxMatch[0];
+        pos += key.length;
+      }
+      while (pos < s.length && /\s/.test(s[pos])) pos++;
+      if (s[pos] !== "]") return { found: false, reason: "invalid" };
+      pos++;
+      const step = lookupInspectProperty(cur, key);
+      if (!step.found) return step;
+      cur = step.value;
+    } else {
+      return { found: false, reason: "invalid" };
+    }
+  }
+  return { found: true, value: cur };
 }

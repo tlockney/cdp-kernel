@@ -844,7 +844,27 @@ def checks(runtime, workdir, offline):
         info = s.kc.get_shell_msg(timeout=TIMEOUT)["content"]
         assert info["debugger"] is expected, info
         if not expected:
-            assert debug_request(s, "debugInfo")["success"] is False
+            assert "variable_inspector" in info.get("supported_features", []), info
+            dbg_info = debug_request(s, "debugInfo")
+            assert dbg_info["success"] is True, dbg_info
+            body = dbg_info["body"]
+            assert body["isStarted"] is False, body
+            assert body["supportsVariablePaging"] is True, body
+            assert body["supportsVariableFilter"] is True, body
+            assert body["supportsVariableSort"] is True, body
+            assert body["supportsPureEvaluate"] is False, body
+            assert debug_request(s, "attach")["success"] is False
+            s.run('const insp_num = 7;\nconst insp_map = new Map([["card", jupyter.html`<b>ok</b>`], ["n", 2]]);')
+            listed = debug_request(s, "inspectVariables")
+            assert listed["success"] is True, listed
+            by_name = {v["name"]: v for v in listed["body"]["variables"]}
+            assert by_name["insp_num"]["value"] == "7", by_name
+            ref = by_name["insp_map"]["variablesReference"]
+            assert ref > 0, by_name["insp_map"]
+            sliced = debug_request(s, "variables", {"variablesReference": ref, "query": "n"})
+            assert sliced["success"] is True and sliced["body"]["totalMatched"] == 1, sliced
+            rich = debug_request(s, "richInspectVariables", {"variableName": 'insp_map.get("card")'})
+            assert rich["success"] is True and rich["body"]["data"].get("text/html") == "<b>ok</b>", rich
 
     def debugger_breakpoint(s):
         # JupyterLab's sequence (#18): debugInfo, initialize, attach, dumpCell,

@@ -1,8 +1,11 @@
 # Debugger
 
 On Node and Deno kernels, JupyterLab's visual debugger works as it does
-for Python. Bun, workerd and celld don't run over an inspector, so they
-have no debugger.
+for Python. Bun, workerd, celld and browser kernels don't run over an
+inspector, so they have no step debugger or breakpoints, though they still
+provide read-only variable inspection (`inspectVariables`, paged/filtered/sorted
+`variables`, and `richInspectVariables`) advertised via `"variable_inspector"`
+in `kernel_info_reply.supported_features`.
 
 This page is about JupyterLab (and Jupyter Notebook 7, which shares its
 debugger), whether served by Jupyter or by
@@ -97,8 +100,14 @@ already holds (`src/debugger.ts`):
   all/default) and `filter` paging along with optional kernel-side `query`,
   `sortBy` and `sortDir` (advertised via `supportsVariablePaging`,
   `supportsVariableFilter`, `supportsVariableSort` and
-  `supportsPureEvaluate` in `debugInfo` and `initialize`). Inspector handles
-  live in rotating CDP object groups released on refresh.
+  `supportsPureEvaluate` in `debugInfo` and `initialize`). On Node and Deno,
+  inspector handles live in rotating CDP object groups released on refresh.
+  On Bun, workerd, celld and browser targets, `runtime/evaluator.mjs` runs
+  the same `runtime/variables.mjs` engine directly against user-defined
+  `globalThis` properties (excluding baseline/preload/kernel globals),
+  retaining a bounded 4-snapshot reference ring and resolving
+  `richInspectVariables` paths side-effect-free (`supportsPureEvaluate:
+  false`, `debugger: false`, `"variable_inspector"` in `supported_features`).
 - **Interrupts.** To interrupt a cell stopped at a breakpoint, the kernel
   resumes it first, since a paused isolate runs nothing to terminate, then
   sends

@@ -140,3 +140,146 @@ test("props resolves the path through the shim when it can, so getters don't run
   assert.deepEqual(await handle({ op: "props", expr: "missing" }), { names: [] });
   assert.equal(evaluated, 0, "nothing was evaluated");
 });
+
+test("inspectVariables lists user globals, excludes baseline/kernel globals, and never invokes getters or Proxy traps (#559)", async () => {
+  const scope: Record<string, unknown> = {
+    baselineGlobal: 1,
+    jupyter: { version: "0" },
+    prompt: () => null,
+    confirm: () => false,
+    __cdpk: {},
+    __cdpk_send: () => {},
+  };
+  const shim: EvaluatorShim = {
+    broadcastResult() {},
+    describeError: () => "{}",
+    commDispatch: () => Promise.resolve(false),
+    barrier: () => 0,
+    inspectPath: () => null,
+    richBundle: (value) => JSON.stringify(
+      typeof value === "object" && value !== null && "html" in value
+        ? { "text/html": String((value as { html: unknown }).html) }
+        : { "text/plain": String(value) },
+    ),
+  };
+  const handle = createHandler(shim, () => undefined, { scope });
+
+  let getterCalls = 0;
+  let proxyTraps = 0;
+  const proxy = new Proxy({ secret: 1 }, new Proxy({}, {
+    get(_t, trap) {
+      return () => {
+        proxyTraps++;
+        throw new Error(`unexpected proxy trap ${String(trap)}`);
+      };
+    },
+  }));
+  scope.count = 42;
+  scope.items = [10, 20, 30, 40];
+  scope.lookup = new Map<unknown, unknown>([["alpha", { nested: { html: "<b>hi</b>" } }], [7, "seven"], [9n, "big"]]);
+  scope.card = { html: "<em>hello</em>" };
+  scope.trapped = proxy;
+  scope["my-var"] = { ok: true };
+  Object.defineProperty(scope, "lazy", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      getterCalls++;
+      return "should not run";
+    },
+  });
+
+  const listed = (await handle({ op: "inspectVariables" })).variables as Record<string, unknown>[];
+  const byName = new Map(listed.map((v) => [String(v.name), v]));
+  assert.ok(!byName.has("baselineGlobal"));
+  assert.ok(!byName.has("jupyter"));
+  assert.ok(!byName.has("prompt"));
+  assert.ok(!byName.has("__cdpk"));
+  assert.equal(byName.get("count")?.value, "42");
+  assert.equal(byName.get("count")?.variablesReference, 0);
+  assert.equal(byName.get("lazy")?.type, "getter");
+  assert.equal(byName.get("lazy")?.value, "(...)");
+  assert.equal(byName.get("lazy")?.variablesReference, 0);
+  assert.equal(byName.get("trapped")?.type, "Proxy");
+  assert.equal(byName.get("trapped")?.variablesReference, 0);
+  assert.equal(byName.get("my-var")?.evaluateName, 'globalThis["my-var"]');
+  assert.equal(getterCalls, 0, "top-level getter not invoked");
+  assert.equal(proxyTraps, 0, "top-level proxy trap not fired");
+
+  // Paging, filtering, and sorting on Map/Array children.
+  const itemsRef = Number(byName.get("items")?.variablesReference);
+  assert.ok(itemsRef > 0);
+  const page = await handle({
+    op: "variables",
+    args: { variablesReference: itemsRef, start: 1, count: 2, sortBy: "value", sortDir: "desc" },
+  });
+  assert.equal(page.total, 4);
+  assert.equal(page.totalMatched, 4);
+  assert.deepEqual(
+    (page.variables as { name: string; value: string }[]).map((v) => [v.name, v.value]),
+    [["2", "30"], ["1", "20"]],
+  );
+
+  // richInspectVariables resolves nested paths, bracket keys, and Map.get() without side effects.
+  const mapHtml = await handle({ op: "richInspectVariables", variableName: 'lookup.get("alpha").nested' });
+  assert.deepEqual(mapHtml, { found: true, data: { "text/html": "<b>hi</b>" }, metadata: {} });
+  const mapNum = await handle({ op: "richInspectVariables", variableName: "lookup.get(7)" });
+  assert.deepEqual(mapNum, { found: true, data: { "text/plain": "seven" }, metadata: {} });
+  const mapBig = await handle({ op: "richInspectVariables", variableName: "lookup.get(9n)" });
+  assert.deepEqual(mapBig, { found: true, data: { "text/plain": "big" }, metadata: {} });
+  const bracket = await handle({ op: "richInspectVariables", variableName: 'globalThis["my-var"].ok' });
+  assert.deepEqual(bracket, { found: true, data: { "text/plain": "true" }, metadata: {} });
+  const singleQuoted = await handle({ op: "richInspectVariables", variableName: "items[2]" });
+  assert.deepEqual(singleQuoted, { found: true, data: { "text/plain": "30" }, metadata: {} });
+
+  // Accessors, Proxies, shadowed Map.get, and non-Map .get() calls never trigger side effects.
+  const lazyRich = await handle({ op: "richInspectVariables", variableName: "lazy" });
+  assert.equal(lazyRich.found, false);
+  const proxyLeaf = await handle({ op: "richInspectVariables", variableName: "trapped" });
+  assert.deepEqual(proxyLeaf, { found: true, data: { "text/plain": "Proxy" }, metadata: {} });
+  const proxyTraverse = await handle({ op: "richInspectVariables", variableName: "trapped.secret" });
+  assert.equal(proxyTraverse.found, false);
+  let evilCalled = 0;
+  scope.evil = { get: () => { evilCalled++; return 1; } };
+  const evilRich = await handle({ op: "richInspectVariables", variableName: "evil.get(1)" });
+  assert.equal(evilRich.found, false);
+  (scope.lookup as Map<unknown, unknown> & { get: unknown }).get = () => {
+    evilCalled++;
+    return "hacked";
+  };
+  const shadowedMap = await handle({ op: "richInspectVariables", variableName: 'lookup.get("alpha").nested' });
+  assert.deepEqual(shadowedMap, { found: true, data: { "text/html": "<b>hi</b>" }, metadata: {} });
+  assert.equal(getterCalls, 0);
+  assert.equal(proxyTraps, 0);
+  assert.equal(evilCalled, 0);
+});
+
+test("variable reference ring retains 4 snapshots and evicts older ones (#559)", async () => {
+  const scope: Record<string, unknown> = {};
+  const shim: EvaluatorShim = {
+    broadcastResult() {},
+    describeError: () => "{}",
+    commDispatch: () => Promise.resolve(false),
+    barrier: () => 0,
+    inspectPath: () => null,
+  };
+  const handle = createHandler(shim, () => undefined, { scope });
+  scope.arr = [{ leaf: 1 }];
+
+  const snap1 = (await handle({ op: "inspectVariables" })).variables as { name: string; variablesReference: number }[];
+  const ref1 = snap1[0].variablesReference;
+  const child1 = ((await handle({ op: "variables", args: { variablesReference: ref1 } })).variables as { variablesReference: number }[])[0].variablesReference;
+  assert.ok(ref1 > 0 && child1 > 0);
+
+  // Snapshots 2, 3, and 4 keep snapshot 1 (and its child refs) alive.
+  await handle({ op: "inspectVariables" });
+  await handle({ op: "inspectVariables" });
+  await handle({ op: "inspectVariables" });
+  assert.equal(((await handle({ op: "variables", args: { variablesReference: ref1 } })).variables as unknown[]).length, 1);
+  assert.equal(((await handle({ op: "variables", args: { variablesReference: child1 } })).variables as unknown[]).length, 1);
+
+  // Snapshot 5 evicts snapshot 1 and all its child refs, returning `{ variables: [] }`.
+  await handle({ op: "inspectVariables" });
+  assert.deepEqual(await handle({ op: "variables", args: { variablesReference: ref1 } }), { variables: [] });
+  assert.deepEqual(await handle({ op: "variables", args: { variablesReference: child1 } }), { variables: [] });
+});

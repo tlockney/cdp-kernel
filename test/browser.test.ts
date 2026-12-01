@@ -199,6 +199,16 @@ test("cells run in a browser Worker, with types stripped and state kept", { skip
   const info = of(await request("shell", "kernel_info_request", {}), "kernel_info_reply")[0];
   assert.equal(info.implementation, "cdp-kernel");
   assert.equal((info.language_info as { name: string }).name, "typescript");
+  assert.equal(info.debugger, false);
+  assert.ok((info.supported_features as string[]).includes("variable_inspector"));
+
+  const dbgInfo = of(await request("control", "debug_request", { type: "request", seq: 1, command: "debugInfo", arguments: {} }), "debug_reply")[0];
+  assert.equal(dbgInfo.success, true);
+  assert.equal((dbgInfo.body as Record<string, unknown>).supportsVariablePaging, true);
+  assert.equal((dbgInfo.body as Record<string, unknown>).supportsPureEvaluate, false);
+
+  const attach = of(await request("control", "debug_request", { type: "request", seq: 2, command: "attach", arguments: {} }), "debug_reply")[0];
+  assert.equal(attach.success, false);
 
   let r = await execute("const x: number = 2;\nx * 21");
   assert.equal(of(r, "execute_reply")[0].status, "ok");
@@ -244,6 +254,38 @@ test("cells run in a browser Worker, with types stripped and state kept", { skip
 
   const completions = of(await request("shell", "complete_request", { code: "Mat", cursor_pos: 3 }), "complete_reply")[0];
   assert.ok((completions.matches as string[]).includes("Math"), String(completions.matches));
+
+  // Variable inspector sees user declarations, excludes preload/kernel globals, slices containers, and renders rich bundles (#559).
+  await execute("const bag = new Map([['card', jupyter.html`<em>ok</em>`], ['n', 3]]);");
+  const inspected = of(await request("control", "debug_request", { type: "request", seq: 3, command: "inspectVariables", arguments: {} }), "debug_reply")[0];
+  assert.equal(inspected.success, true);
+  const vars = (inspected.body as { variables: Record<string, unknown>[] }).variables;
+  assert.ok(vars.some((v) => v.name === "x" && v.value === "2"), JSON.stringify(vars));
+  assert.ok(!vars.some((v) => v.name === "device"), "preload global excluded from inspectVariables");
+  const bagVar = vars.find((v) => v.name === "bag");
+  assert.ok(bagVar && Number(bagVar.variablesReference) > 0);
+  const bagPage = of(
+    await request("control", "debug_request", {
+      type: "request",
+      seq: 4,
+      command: "variables",
+      arguments: { variablesReference: bagVar.variablesReference, query: "n" },
+    }),
+    "debug_reply",
+  )[0];
+  assert.equal(bagPage.success, true);
+  assert.equal((bagPage.body as { totalMatched: number }).totalMatched, 1);
+  const richCard = of(
+    await request("control", "debug_request", {
+      type: "request",
+      seq: 5,
+      command: "richInspectVariables",
+      arguments: { variableName: 'bag.get("card")' },
+    }),
+    "debug_reply",
+  )[0];
+  assert.equal(richCard.success, true);
+  assert.equal(((richCard.body as { data: Record<string, unknown> }).data)["text/html"], "<em>ok</em>");
 });
 
 test("jupyter.sql fails when DuckDB's worker can't load, and retries on the next call (#539)", { skip }, async (t) => {
