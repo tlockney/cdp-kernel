@@ -257,6 +257,7 @@ export function resolveEvaluateName(path, scope = globalThis) {
     if ("property" in step) {
       let descriptor;
       for (let o = Object(value); o !== null && descriptor === undefined; o = Object.getPrototypeOf(o)) {
+        if (isProxy(o)) return { found: false };
         descriptor = Object.getOwnPropertyDescriptor(o, step.property);
       }
       if (descriptor === undefined || !("value" in descriptor)) return { found: false };

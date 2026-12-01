@@ -108,6 +108,10 @@ already holds (`src/debugger.ts`):
 - **Kernelspec.** `metadata.debugger` is set for Node and Deno kernelspecs,
   which is what JupyterLab checks.
 
+`CDPK_DEBUG_TRACE=1` logs every debug request, reply and event to the
+Jupyter server's log. [Node and Deno](integration-cdp.md#the-debugger)
+covers how this fits with the rest of the CDP integration.
+
 ## Without a debugger
 
 Bun, workerd, celld and the browser run cells in the kernel's own
@@ -129,6 +133,11 @@ pauses:
 - `richInspectVariables` shows a value's MIME bundle, as a cell's result
   would. `variableName` is a name or an `evaluateName` from `variables`
   (`a.b`, `a[0]`, `a["key"]`, `m.get("key")`), followed by descriptor.
+- A Proxy's traps aren't run on Bun, workerd or celld, which can tell a
+  Proxy from its target. A browser Worker can't, so there the inspector
+  reads a Proxy (a Vue, MobX or Immer store, say) as the object it stands
+  for, and its `ownKeys`, `getOwnPropertyDescriptor` and `getPrototypeOf`
+  traps run. Its getters still don't.
 - `debugInfo` and `initialize` report paging, filter and sort, and
   `supportsPureEvaluate: false`. Breakpoints, stepping and `evaluate` fail
   with a message saying there is no step debugger.
@@ -136,7 +145,3 @@ pauses:
 The target answers between a cell's `await`s. While a cell computes
 without awaiting, a variable request fails after 3 seconds instead of
 holding up an interrupt.
-
-`CDPK_DEBUG_TRACE=1` logs every debug request, reply and event to the
-Jupyter server's log. [Node and Deno](integration-cdp.md#the-debugger)
-covers how this fits with the rest of the CDP integration.

@@ -263,5 +263,7 @@ test("resolveEvaluateName follows properties, indexes and Map keys, but not gett
     },
   });
   assert.deepEqual(resolveEvaluateName("p.x", { p: trapped }), { found: false });
+  // Nor one met while looking up an inherited property.
+  assert.deepEqual(resolveEvaluateName("c.x", { c: Object.create(trapped) }), { found: false });
   assert.equal(ran, false, "a Proxy trap ran");
 });
