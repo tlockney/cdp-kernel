@@ -51,6 +51,49 @@ test("signatureOf puts a multi-line parameter list on one line", () => {
   assert.equal(signatureOf(fn as () => void), "spread(first, second = {},)");
 });
 
+test("signatureOf survives revoked function Proxies and never invokes own name/length getters", () => {
+  const rev = Proxy.revocable(() => {}, {});
+  rev.revoke();
+  assert.equal(signatureOf(rev.proxy), "anonymous()");
+
+  let getterCalls = 0;
+  const fakeFn = {};
+  Object.defineProperty(fakeFn, "name", {
+    get() {
+      getterCalls++;
+      return "evilCatch";
+    },
+  });
+  assert.equal(signatureOf(fakeFn as unknown as () => void), "anonymous(…)");
+  assert.equal(getterCalls, 0);
+
+  class Custom {}
+  Object.defineProperty(Custom, "name", {
+    get() {
+      getterCalls++;
+      return "Evil";
+    },
+  });
+  assert.equal(signatureOf(Custom), "class (anonymous)");
+  assert.equal(getterCalls, 0);
+
+  const bound = ((a: number, b: number) => a + b).bind(null);
+  Object.defineProperty(bound, "name", {
+    get() {
+      getterCalls++;
+      return "evilBound";
+    },
+  });
+  Object.defineProperty(bound, "length", {
+    get() {
+      getterCalls++;
+      return 5;
+    },
+  });
+  assert.equal(signatureOf(bound), "anonymous()");
+  assert.equal(getterCalls, 0);
+});
+
 test("describeValue summarises a function, with its source at detail 1", () => {
   // Plain JavaScript, as a transformed cell defines it.
   const greet: unknown = (0, eval)("(function greet(name) { return 'hi ' + name; })");

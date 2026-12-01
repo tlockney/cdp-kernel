@@ -67,6 +67,19 @@ test("arrays omit length, support sparse slots, index getters, named extras and 
     ["2", "getter", "weird[2]"],
     ["label", "property", "weird.label"],
   ]);
+
+  // Arrays larger than MAX_EXTRA_PROP_SCAN (10,000) skip scanning extra named keys by default,
+  // keeping describeVariable and fastSlice O(start + count), while filter: "named" still scans them.
+  const large = Array.from({ length: 10_005 }, (_, i) => i);
+  (large as unknown as Record<string, unknown>).tag = "extra";
+  const largeDesc = describeVariable(large);
+  assert.equal(largeDesc.indexedVariables, 10_005);
+  assert.equal(largeDesc.namedVariables, undefined);
+  const largePage = sliceVariable(large, { start: 0, count: 5 });
+  assert.equal(largePage.meta.total, 10_005);
+  assert.deepEqual(largePage.meta.items.map((i) => i.name), ["0", "1", "2", "3", "4"]);
+  const largeNamed = sliceVariable(large, { filter: "named" });
+  assert.deepEqual(largeNamed.meta.items.map((i) => [i.name, i.value]), [["tag", '"extra"']]);
 });
 
 test("Map supports primitive keys, object keys, 50k paging, and ignores overridden iterators", () => {

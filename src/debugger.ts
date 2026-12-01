@@ -550,7 +550,7 @@ export class Debugger {
   async #describeRemoteValue(value: RemoteObject, guardPause: boolean): Promise<VariableSummary | null> {
     if (value.subtype === "proxy") {
       return {
-        value: value.type === "function" ? "Proxy(function)" : "Proxy",
+        value: value.type === "function" || value.className === "Function" ? "Proxy(function)" : "Proxy",
         type: "Proxy",
         collectionKind: "object",
         expandable: false,

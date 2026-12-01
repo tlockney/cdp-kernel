@@ -315,15 +315,41 @@ for (const runtime of ["node", "deno"] as const) {
           return (...args) => { proxyTraps++; return Reflect[trap](...args); };
         },
       }));
+      const guardedFnProxy = new Proxy(() => 1, new Proxy({}, {
+        get(_t, trap) {
+          return (...args) => { proxyTraps++; return Reflect[trap](...args); };
+        },
+      }));
+      const proxyBox = { inner: guardedProxy, fn: guardedFnProxy };
     `);
 
     const globals = (await request("inspectVariables")).variables as DapMessage[];
     const byName = new Map(globals.map((v) => [String(v.name), v]));
 
-    // Live Proxy triggers zero traps on inspectVariables and readOnly evaluate.
+    // Live object and function Proxies short-circuit in #describeRemoteValue (no callFunctionOn) and trigger zero traps.
     assert.equal(byName.get("guardedProxy")?.type, "Proxy");
+    assert.equal(byName.get("guardedProxy")?.value, "Proxy");
     assert.equal(byName.get("guardedProxy")?.variablesReference, 0);
+    assert.equal(byName.get("guardedFnProxy")?.type, "Proxy");
+    assert.equal(byName.get("guardedFnProxy")?.value, "Proxy(function)");
+    assert.equal(byName.get("guardedFnProxy")?.variablesReference, 0);
+    const beforeProxyEval = cdpSent.length;
     await request("evaluate", { expression: "guardedProxy", readOnly: true });
+    assert.equal(
+      cdpSent.slice(beforeProxyEval).filter((c) => c.method === "Runtime.callFunctionOn").length,
+      0,
+      "CDP subtype=proxy must short-circuit without Runtime.callFunctionOn",
+    );
+    // Nested live Proxies inside a container expanded via runtime/variables.mjs also fire zero traps (Node + Deno).
+    const box = byName.get("proxyBox")!;
+    const boxKids = (await request("variables", { variablesReference: box.variablesReference })).variables as DapMessage[];
+    assert.deepEqual(
+      boxKids.map((v) => [v.name, v.type, v.value, v.variablesReference]),
+      [
+        ["inner", "Proxy", "Proxy", 0],
+        ["fn", "Proxy", "Proxy(function)", 0],
+      ],
+    );
     assert.equal((await request("evaluate", { expression: "proxyTraps", readOnly: true })).result, "0");
 
     // Array has inline preview, indexedVariables, count: 0 returns all, and no length child.
@@ -465,18 +491,19 @@ for (const runtime of ["node", "deno"] as const) {
     assert.ok(evalReleases.length >= 2, "exceeding MAX_EVAL_GROUPS must release oldest eval groups over CDP");
     assert.deepEqual((await request("variables", { variablesReference: firstEvalRef })).variables, []);
 
-    // Paused frame: readOnly/hover evaluate enforces side-effect checks, scope supports query/sort/paging/filter/count:0, and containers expand.
+    // Paused frame: readOnly/hover evaluate enforces side-effect checks + silent, scope supports query/sort/paging/filter/count:0, and containers expand.
     const pauseCode = [
       "function inspectHere() {",
       "  let alpha = 10;",
       "  const beta = 2;",
+      "  const zero = 0;",
       "  const gamma = new Map([['k1', 100], ['k2', 200]]);",
-      "  return alpha + beta + gamma.size;",
+      "  return alpha + beta + zero + gamma.size;",
       "}",
       "inspectHere();",
     ].join("\n");
     const dumped = await request("dumpCell", { code: pauseCode });
-    await request("setBreakpoints", { source: { path: dumped.sourcePath }, breakpoints: [{ line: 5 }] });
+    await request("setBreakpoints", { source: { path: dumped.sourcePath }, breakpoints: [{ line: 6 }] });
     const stopped = next("stopped");
     const running = run(pauseCode);
     await stopped;
@@ -484,8 +511,12 @@ for (const runtime of ["node", "deno"] as const) {
     const frames = (await request("stackTrace", { threadId: 1 })).stackFrames as DapMessage[];
     const topFrameId = frames[0].id;
 
-    // Paused-frame pure read works; mutating evaluate with readOnly or context:"hover" fails without mutating alpha.
+    // Paused-frame pure read sends throwOnSideEffect: true and silent: true; mutating evaluate fails without mutating alpha.
+    const beforePausedEval = cdpSent.length;
     assert.equal((await request("evaluate", { expression: "alpha + beta", frameId: topFrameId, context: "hover" })).result, "12");
+    const pausedEvalCall = cdpSent.slice(beforePausedEval).find((c) => c.method === "Debugger.evaluateOnCallFrame");
+    assert.equal(pausedEvalCall?.params?.throwOnSideEffect, true);
+    assert.equal(pausedEvalCall?.params?.silent, true);
     const pausedMut = await dbg.handle({
       type: "request",
       seq: 600,
@@ -496,11 +527,11 @@ for (const runtime of ["node", "deno"] as const) {
     assert.match(String(pausedMut.message), /side-effect/i);
     assert.equal((await request("evaluate", { expression: "alpha", frameId: topFrameId, readOnly: true })).result, "10");
 
-    // Scope filtering, sorting, paging, count: 0, filter: "indexed", and expanding a Map while paused.
+    // Scope filtering (total > totalMatched), sorting (key & value), paging, count: 0, filter: "indexed", and expanding a Map while paused.
     const scopes = (await request("scopes", { frameId: topFrameId })).scopes as DapMessage[];
     const localScope = scopes[0];
     const allLocal = await request("variables", { variablesReference: localScope.variablesReference, count: 0 });
-    assert.ok((allLocal.variables as DapMessage[]).length >= 3);
+    assert.equal((allLocal.variables as DapMessage[]).length, 4);
     const indexedScope = await request("variables", { variablesReference: localScope.variablesReference, filter: "indexed" });
     assert.deepEqual(indexedScope.variables, []);
     const queriedScope = await request("variables", {
@@ -511,8 +542,19 @@ for (const runtime of ["node", "deno"] as const) {
       start: 0,
       count: 2,
     });
-    assert.equal(queriedScope.totalMatched, 3); // alpha, beta, gamma
+    assert.equal(queriedScope.total, 4);
+    assert.equal(queriedScope.totalMatched, 3); // alpha, beta, gamma (excludes zero)
     assert.deepEqual((queriedScope.variables as DapMessage[]).map((v) => v.name), ["gamma", "beta"]);
+
+    const valueSorted = await request("variables", {
+      variablesReference: localScope.variablesReference,
+      sortBy: "value",
+      sortDir: "asc",
+    });
+    assert.deepEqual(
+      (valueSorted.variables as DapMessage[]).slice(0, 3).map((v) => v.name),
+      ["zero", "beta", "alpha"],
+    );
 
     const gammaVar = (queriedScope.variables as DapMessage[])[0];
     assert.ok(Number(gammaVar.variablesReference) > 0);
