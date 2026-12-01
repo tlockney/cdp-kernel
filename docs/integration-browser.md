@@ -32,7 +32,7 @@ in [Runtime integrations](integrations.md). In a page,
 ![The page runs the frontend, PageChannels, KernelCore and BrowserTarget. The frontend calls send and gets messages through onMessage; KernelCore runs cells through BrowserTarget, which exchanges postMessage requests and replies with a module Worker running runtime/browser-worker.mjs. The Worker loads npm: and jsr: imports from a CDN, esm.sh by default.](images/integrations/browser-target.svg)
 
 The Worker loads the same `display.mjs`, `comm.mjs`, `widget.mjs`,
-`introspect.mjs` and `evaluator.mjs` as the other targets.
+`introspect.mjs`, `variables.mjs` and `evaluator.mjs` as the other targets.
 `runtime/format.mjs` stands in for `util.inspect` and `util.format`.
 
 ## Use
@@ -248,6 +248,11 @@ import that isn't served to the language service is still an error
 - Typed completion, tooltips, type errors and signature help, definition
   and rename, when the page opts in ([TypeScript language
   service](#typescript-language-service)).
+- Read-only variable inspection (`debugInfo`, `inspectVariables`,
+  paged/filtered/sorted `variables`, and `richInspectVariables`),
+  advertised via `"variable_inspector"` in
+  `kernel_info_reply.supported_features` (with `debugger: false` and
+  `supportsPureEvaluate: false`).
 - Interrupt. A cell waiting on a promise is abandoned and the Worker keeps
   its state, as on workerd, and
   [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal)
@@ -262,7 +267,9 @@ import that isn't served to the language service is still an error
 - `prompt()` and `confirm()` answer as when the frontend has no stdin. A
   synchronous prompt in a Worker needs `SharedArrayBuffer` and
   `Atomics.wait`, so a cross-origin isolated page (COOP and COEP headers).
-- The visual debugger: a page has no CDP.
+- The visual step debugger (breakpoints, stepping, and read-only
+  `evaluate`): a page has no CDP. Read-only variable inspection works
+  without CDP.
 - `Deno.*` and Node's builtins, beyond what esm.sh polyfills for `node:`
   imports.
 - Files: `jupyter.image(path)` has no file system to read.

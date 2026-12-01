@@ -30,14 +30,27 @@ import { transformCellForEval } from "./transform.ts";
 import { runtimeDir, VERSION } from "./package.ts";
 import { killOnExit } from "./children.ts";
 import { Interrupted, isTargetMessage, type KernelTarget, parseBundle, parseJson, type TargetEvents } from "./target.ts";
-import { type ExitReason, type TargetUsage, withStartTimeout } from "./target-api.ts";
+import { createVariableInspector, type ExitReason, type TargetUsage, withStartTimeout } from "./target-api.ts";
 import { processesUsage } from "./usage.ts";
 import { connectUnixWebSocket, type WsChannel } from "./ws-client.ts";
 import { findWranglerConfig, startMiniflare } from "./workers-project.ts";
 import { ensureInstalledAsync, findLockFile, jsrToNpm, parsePackageSpecifier } from "../runtime/node-hooks.mjs";
 
 /** The driver Worker's modules; the first is its main module. */
-export const WORKER_MODULES = ["workerd-worker.mjs", "display.mjs", "comm.mjs", "host.mjs", "widget.mjs", "table.mjs", "table-paging.mjs", "sql.mjs", "chart.mjs", "evaluator.mjs", "introspect.mjs"];
+export const WORKER_MODULES = [
+  "workerd-worker.mjs",
+  "display.mjs",
+  "comm.mjs",
+  "host.mjs",
+  "widget.mjs",
+  "table.mjs",
+  "table-paging.mjs",
+  "sql.mjs",
+  "chart.mjs",
+  "evaluator.mjs",
+  "introspect.mjs",
+  "variables.mjs",
+];
 
 /** See BunTarget: how long an interrupted cell has to show it isn't busy. */
 export const INTERRUPT_GRACE_MS = 500;
@@ -438,6 +451,7 @@ export class WorkerdTarget implements KernelTarget {
   readonly versions: { runtime: string; engine: string };
   notice: string | undefined;
   readonly transform = transformCellForEval;
+  readonly inspector = createVariableInspector((op, params) => this.#request(op, params));
   readonly #host: WorkerHost;
   readonly #cwd: string;
   readonly #events: TargetEvents;

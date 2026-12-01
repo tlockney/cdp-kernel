@@ -66,3 +66,8 @@ export function describeVariable(value: unknown): VariableDescription;
 export function sliceVariable(container: unknown, options?: SliceOptions): { meta: SliceMeta; refs: unknown[] };
 export function sliceVariableForCdp(container: unknown, options?: SliceOptions): { metaJson: string; refs: unknown[] };
 export function describeVariableForCdp(value: unknown): string;
+export function isProxyValue(value: unknown): boolean;
+export type ResolvedInspectPath =
+  | { found: true; value: unknown }
+  | { found: false; reason: "invalid" | "missing" | "accessor" | "proxy"; name?: string };
+export function resolveInspectPath(expr: string, root?: unknown): ResolvedInspectPath;

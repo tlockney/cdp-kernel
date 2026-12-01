@@ -122,6 +122,7 @@ export function startBrowserKernel(options: BrowserKernelOptions): BrowserKernel
     launchTarget: async (events) => (target = await BrowserTarget.launch(events, options)),
     typeStrip: options.typeStrip ?? "sucrase",
     capabilities: options.capabilities,
+    variableInspector: true,
     types,
     get languageVersion() {
       return types?.typescriptVersion;

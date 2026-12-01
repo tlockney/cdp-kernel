@@ -15,10 +15,17 @@
 // bundles anything else a cell imports (src/workerd-target.ts) and sends it
 // with the cell.
 
-import { formatWithOptions, inspect } from "node:util";
+import * as nodeUtil from "node:util";
 import { createJupyter } from "./display.mjs";
 import { createHandler } from "./evaluator.mjs";
 import { describeValue, inspectPath, resolvePath } from "./introspect.mjs";
+import { configureVariableInspector } from "./variables.mjs";
+
+const { formatWithOptions, inspect } = nodeUtil;
+configureVariableInspector({
+  isProxy: nodeUtil.types?.isProxy,
+  isNativeError: nodeUtil.types?.isNativeError,
+});
 
 const BUILTIN = /^(?:node|cloudflare|workerd):/;
 
@@ -155,6 +162,13 @@ function install(env) {
     broadcastResult: jupyter.broadcastResult,
     // execute_request's user_expressions (#340).
     formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
+    // Variable inspector's rich bundle (#559), synchronously as on CDP targets.
+    richBundle(value) {
+      const bundle = jupyter.formatNow(value);
+      return JSON.stringify(
+        typeof bundle?.then === "function" ? { "text/plain": inspect(value, { colors: false, depth: 2 }) } : bundle,
+      );
+    },
     // jupyter.signal (#418, #421): a new one as each cell starts; the host
     // aborts the running ones on interrupt.
     startCell: jupyter.startCell,

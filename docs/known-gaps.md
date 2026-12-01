@@ -27,9 +27,14 @@
   the path is reported but not called, and completion works only on a
   plain dotted path (`a.b.c`). History is kept for the current kernel
   session only.
-- The debugger is for Node and Deno targets only. Breakpoints are per line,
-  conditional breakpoints and logpoints aren't supported, variables can't be
-  set from the debugger, and "copy to globals" isn't offered.
+- The step debugger (breakpoints, stepping, paused call frames, and
+  read-only `evaluate`) is for Node and Deno targets only. Bun, workerd,
+  celld and browser targets support read-only variable inspection
+  (`inspectVariables`, paged/filtered/sorted `variables`, and
+  `richInspectVariables`) without breakpoints or stepping. Breakpoints are
+  per line, conditional breakpoints and logpoints aren't supported,
+  variables can't be set from the debugger, and "copy to globals" isn't
+  offered.
 - Under [Ganymede](https://ganymede-server.com/docs/install), the
   Python-free Jupyter server, notebooks behave as under `jupyter lab`,
   with Ganymede's own
