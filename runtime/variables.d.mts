@@ -61,6 +61,7 @@ export function configureVariableInspector(options?: {
   isProxy?: (value: unknown) => boolean;
   isNativeError?: (value: unknown) => boolean;
 }): void;
+export function isProxy(value: unknown): boolean;
 export function previewValue(value: unknown, depth?: number): string;
 export function describeVariable(value: unknown): VariableDescription;
 export function sliceVariable(container: unknown, options?: SliceOptions): { meta: SliceMeta; refs: unknown[] };

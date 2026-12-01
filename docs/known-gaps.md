@@ -30,6 +30,8 @@
 - The debugger is for Node and Deno targets only. Breakpoints are per line,
   conditional breakpoints and logpoints aren't supported, variables can't be
   set from the debugger, and "copy to globals" isn't offered.
+  Other targets answer only variable inspection
+  ([Without a debugger](debugger.md#without-a-debugger)).
 - Under [Ganymede](https://ganymede-server.com/docs/install), the
   Python-free Jupyter server, notebooks behave as under `jupyter lab`,
   with Ganymede's own

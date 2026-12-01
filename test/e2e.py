@@ -844,7 +844,14 @@ def checks(runtime, workdir, offline):
         info = s.kc.get_shell_msg(timeout=TIMEOUT)["content"]
         assert info["debugger"] is expected, info
         if not expected:
-            assert debug_request(s, "debugInfo")["success"] is False
+            # Without a debugger, variables can still be read (#559).
+            assert "variable_inspector" in info["supported_features"], info
+            body = debug_request(s, "debugInfo")["body"]
+            assert body["isStarted"] is False and body["supportsVariablePaging"] is True, body
+            s.run("const inspectedHere = [1, 2, 3]")
+            names = [v["name"] for v in debug_request(s, "inspectVariables")["body"]["variables"]]
+            assert "inspectedHere" in names, names
+            assert debug_request(s, "next")["success"] is False
 
     def debugger_breakpoint(s):
         # JupyterLab's sequence (#18): debugInfo, initialize, attach, dumpCell,

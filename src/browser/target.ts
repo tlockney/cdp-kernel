@@ -6,7 +6,7 @@
 // (transformCellForEval).
 
 import { asEvaluateResult, type CdpParams, type EvaluateResult, isRecord, type RemoteObject } from "../cdp.ts";
-import { type ExitReason, Interrupted, isTargetMessage, type KernelTarget, parseBundle, type TargetEvents } from "../target-api.ts";
+import { type ExitReason, Interrupted, isTargetMessage, type KernelTarget, parseBundle, type TargetEvents, type VariableInspector } from "../target-api.ts";
 import { VERSION } from "../package.ts";
 import { transformCellForEval } from "../transform.ts";
 
@@ -311,6 +311,15 @@ export class BrowserTarget implements KernelTarget {
     const reply = await this.#request("inspect", { path, detail }).catch(() => null);
     return typeof reply?.text === "string" ? reply.text : null;
   }
+
+  /** Answered by the evaluator, reading values by descriptor (#559). */
+  readonly inspector: VariableInspector = {
+    request: async (command, args) => {
+      const { body } = await this.#request(command, { args });
+      if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error(`no ${command} reply`);
+      return body as CdpParams;
+    },
+  };
 
   /** None: top-level declarations here are properties of globalThis. */
   lexicalNames(): Promise<string[]> {

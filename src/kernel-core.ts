@@ -88,6 +88,8 @@ export interface KernelHost {
   readonly capabilities?: JsonObject;
   /** JupyterLab's visual debugger, for targets driven over CDP (#18). */
   createDebugger?(publish: (event: JsonObject) => void, transformOptions: () => CellTransformOptions): Debugger;
+  /** Whether a target without a debugger answers the Variables inspector's requests (#559). */
+  readonly variableInspector?: boolean;
   /** usage_reply's content: the host's and the running target's (null while none runs) memory and CPU (#409). */
   usage?(target: KernelTarget | null): Promise<JsonObject>;
   /** A file's source, for the lines around a traceback frame (#322). */
@@ -136,6 +138,24 @@ function fromBase64(text: string): Uint8Array {
  * anyway (#121). Under the 5 s clients allow control requests (#253).
  */
 const INTERRUPT_REPLY_WAIT_MS = 1_000;
+
+/**
+ * How long a variable request waits on a target without a debugger (#559).
+ * The target answers between a cell's awaits; one that computes without
+ * awaiting can't, and the control requests behind it (an interrupt) wait
+ * too. Under the 5 s clients allow control requests (#253).
+ */
+const INSPECT_WAIT_MS = 3_000;
+
+/** What a target without a debugger can do of DAP: read variables (#559). */
+const INSPECTOR_CAPABILITIES = {
+  supportsVariablePaging: true,
+  supportsVariableFilter: true,
+  supportsVariableSort: true,
+  supportsPureEvaluate: false,
+  supportsSetVariable: false,
+  supportsModulesRequest: false,
+};
 
 /** The answer to a target's prompt: a value, or "unwind the cell" (#121). */
 interface InputAnswer {
@@ -245,6 +265,8 @@ export class KernelCore {
   #noticeShownFor: KernelTarget | null = null;
   /** JupyterLab's visual debugger, for targets driven over CDP (#18). */
   readonly #debugger: Debugger | null;
+  /** Sequence numbers of variable-inspector replies, without a debugger (#559). */
+  #inspectorSeq = 0;
   /** Typed completion from TypeScript's language service (#273). */
   readonly #types: TypeService | null;
   /** Cells run with store_history, for history_request (#10). */
@@ -472,6 +494,62 @@ export class KernelCore {
       }
     } else if (type === "comm_close") {
       this.#comms.delete(commId);
+    }
+  }
+
+  /**
+   * A debug_request on a target with no debugger but a variable inspector
+   * (#559): variables are read; stepping and breakpoints are refused. A
+   * frontend asks after every cell, so this never starts a target.
+   */
+  async #inspectorRequest(request: JsonObject): Promise<JsonObject> {
+    const command = String(request.command ?? "");
+    const args = typeof request.arguments === "object" && request.arguments !== null && !Array.isArray(request.arguments)
+      ? request.arguments as JsonObject
+      : {};
+    const respond = (body: JsonObject, failure?: string): JsonObject => ({
+      type: "response",
+      seq: ++this.#inspectorSeq,
+      request_seq: request.seq,
+      command,
+      success: failure === undefined,
+      ...(failure === undefined ? {} : { message: failure }),
+      body,
+    });
+    switch (command) {
+      case "debugInfo":
+        return respond({
+          isStarted: false,
+          breakpoints: [],
+          stoppedThreads: [],
+          richRendering: true,
+          exceptionPaths: [],
+          copyToGlobals: false,
+          ...INSPECTOR_CAPABILITIES,
+        });
+      case "initialize":
+        return respond({ ...INSPECTOR_CAPABILITIES });
+      case "inspectVariables":
+      case "variables":
+      case "richInspectVariables": {
+        const inspector = this.#target?.inspector;
+        if (inspector === undefined) {
+          return command === "richInspectVariables" ? respond({}, "no target is running") : respond({ variables: [] });
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`the ${this.#runtime} target didn't answer within ${INSPECT_WAIT_MS / 1000}s`)), INSPECT_WAIT_MS);
+        });
+        try {
+          return respond(await Promise.race([inspector.request(command, args), late]));
+        } catch (err) {
+          return respond({}, err instanceof Error ? err.message : String(err));
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      default:
+        return respond({}, `${this.#runtime} targets have no step debugger; only variable inspection`);
     }
   }
 
@@ -731,7 +809,10 @@ export class KernelCore {
       debugger: this.#debugger !== null,
       // What current ipykernel advertises; JupyterLab itself goes by the
       // kernelspec's metadata.debugger.
-      supported_features: [...(this.#debugger !== null ? ["debugger"] : []), "kernel subshells"],
+      supported_features: [
+        ...(this.#debugger !== null ? ["debugger"] : this.#host.variableInspector ? ["variable_inspector"] : []),
+        "kernel subshells",
+      ],
       ...(this.#host.capabilities ? { capabilities: this.#host.capabilities } : {}),
     };
   }
@@ -812,7 +893,9 @@ export class KernelCore {
       }
       case "debug_request": {
         let reply: JsonObject;
-        if (this.#debugger === null) {
+        if (this.#debugger === null && this.#host.variableInspector) {
+          reply = await this.#inspectorRequest(msg.content);
+        } else if (this.#debugger === null) {
           reply = { type: "response", request_seq: msg.content.seq, command: msg.content.command, success: false, message: `${this.#runtime} targets have no debugger`, body: {} };
         } else {
           // Everything but debugInfo talks to the target, so make sure there is one.

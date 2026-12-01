@@ -1,8 +1,9 @@
 # Debugger
 
 On Node and Deno kernels, JupyterLab's visual debugger works as it does
-for Python. Bun, workerd and celld don't run over an inspector, so they
-have no debugger.
+for Python. Bun, workerd, celld and the browser don't run over an
+inspector, so they have no debugger, but they answer the variable
+explorer's requests ([Without a debugger](#without-a-debugger)).
 
 This page is about JupyterLab (and Jupyter Notebook 7, which shares its
 debugger), whether served by Jupyter or by
@@ -106,6 +107,35 @@ already holds (`src/debugger.ts`):
   ([Interrupts](integration-cdp.md#interrupts)).
 - **Kernelspec.** `metadata.debugger` is set for Node and Deno kernelspecs,
   which is what JupyterLab checks.
+
+## Without a debugger
+
+Bun, workerd, celld and the browser run cells in the kernel's own
+evaluator (`runtime/evaluator.mjs`), where every top-level declaration is
+a property of `globalThis`. There the kernel answers the variable
+requests a Variables panel sends, such as
+[Ganymede](https://ganymede-server.com/)'s, but nothing that steps or
+pauses:
+
+- `kernel_info_reply` has `debugger: false` and lists
+  `"variable_inspector"` in `supported_features`.
+- `inspectVariables` lists the `globalThis` properties the cells added:
+  those that weren't there before the first cell ran (the runtime's,
+  the kernel's and a browser page's preload modules' are left out). Each
+  is read by its property descriptor, so a getter never runs.
+- `variables` expands a value with the same paging, `filter`, `query`,
+  `sortBy` and `sortDir` as above. References last until the next
+  `inspectVariables`.
+- `richInspectVariables` shows a value's MIME bundle, as a cell's result
+  would. `variableName` is a name or an `evaluateName` from `variables`
+  (`a.b`, `a[0]`, `a["key"]`, `m.get("key")`), followed by descriptor.
+- `debugInfo` and `initialize` report paging, filter and sort, and
+  `supportsPureEvaluate: false`. Breakpoints, stepping and `evaluate` fail
+  with a message saying there is no step debugger.
+
+The target answers between a cell's `await`s. While a cell computes
+without awaiting, a variable request fails after 3 seconds instead of
+holding up an interrupt.
 
 `CDPK_DEBUG_TRACE=1` logs every debug request, reply and event to the
 Jupyter server's log. [Node and Deno](integration-cdp.md#the-debugger)

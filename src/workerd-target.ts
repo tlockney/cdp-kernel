@@ -30,14 +30,14 @@ import { transformCellForEval } from "./transform.ts";
 import { runtimeDir, VERSION } from "./package.ts";
 import { killOnExit } from "./children.ts";
 import { Interrupted, isTargetMessage, type KernelTarget, parseBundle, parseJson, type TargetEvents } from "./target.ts";
-import { type ExitReason, type TargetUsage, withStartTimeout } from "./target-api.ts";
+import { type ExitReason, type TargetUsage, type VariableInspector, withStartTimeout } from "./target-api.ts";
 import { processesUsage } from "./usage.ts";
 import { connectUnixWebSocket, type WsChannel } from "./ws-client.ts";
 import { findWranglerConfig, startMiniflare } from "./workers-project.ts";
 import { ensureInstalledAsync, findLockFile, jsrToNpm, parsePackageSpecifier } from "../runtime/node-hooks.mjs";
 
 /** The driver Worker's modules; the first is its main module. */
-export const WORKER_MODULES = ["workerd-worker.mjs", "display.mjs", "comm.mjs", "host.mjs", "widget.mjs", "table.mjs", "table-paging.mjs", "sql.mjs", "chart.mjs", "evaluator.mjs", "introspect.mjs"];
+export const WORKER_MODULES = ["workerd-worker.mjs", "display.mjs", "comm.mjs", "host.mjs", "widget.mjs", "table.mjs", "table-paging.mjs", "sql.mjs", "chart.mjs", "evaluator.mjs", "introspect.mjs", "variables.mjs"];
 
 /** See BunTarget: how long an interrupted cell has to show it isn't busy. */
 export const INTERRUPT_GRACE_MS = 500;
@@ -692,6 +692,15 @@ export class WorkerdTarget implements KernelTarget {
     const reply = await this.#request("inspect", { path, detail }).catch(() => null);
     return typeof reply?.text === "string" ? reply.text : null;
   }
+
+  /** Answered by the evaluator, reading values by descriptor (#559). */
+  readonly inspector: VariableInspector = {
+    request: async (command, args) => {
+      const { body } = await this.#request(command, { args });
+      if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error(`no ${command} reply`);
+      return body as CdpParams;
+    },
+  };
 
   /** None: top-level declarations here are properties of globalThis. */
   lexicalNames(): Promise<string[]> {

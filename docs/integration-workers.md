@@ -277,6 +277,7 @@ See [Interrupts](integrations.md#interrupts) for a diagram.
   instead.
 - **Packages must bundle for Workers.** Anything with native code, or that
   needs Node APIs Workers lacks, won't load.
-- **No debugger**, as on Bun.
+- **No debugger**, as on Bun, though a Variables panel can read variables
+  ([Without a debugger](debugger.md#without-a-debugger)).
 
 [Known gaps](known-gaps.md) lists the rest, per runtime.

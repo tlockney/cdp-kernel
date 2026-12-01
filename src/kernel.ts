@@ -208,6 +208,8 @@ export class Kernel {
       createDebugger: runtime === "node" || runtime === "deno"
         ? (publish, transformOptions) => new Debugger(publish, transformOptions)
         : undefined,
+      // Bun, workerd and celld cells run in the evaluator, which reads variables (#559).
+      variableInspector: runtime === "bun" || runtime === "workerd" || runtime === "celld",
       usage: (target) => usage.reply(target),
       readSource,
       kernelFiles: kernelFiles(),

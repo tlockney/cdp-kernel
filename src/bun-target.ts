@@ -16,7 +16,7 @@ import { transformCellForEval } from "./transform.ts";
 import { runtimeDir, VERSION } from "./package.ts";
 import { killOnExit } from "./children.ts";
 import { Gates, Interrupted, isTargetMessage, type KernelTarget, parseBundle, parseJson, PipeDemux, type TargetEvents, type TargetMessage } from "./target.ts";
-import { type ExitReason, type TargetUsage, withStartTimeout } from "./target-api.ts";
+import { type ExitReason, type TargetUsage, type VariableInspector, withStartTimeout } from "./target-api.ts";
 import { processUsage } from "./usage.ts";
 
 /**
@@ -303,6 +303,15 @@ export class BunTarget implements KernelTarget {
     const reply = await this.#request("inspect", { path, detail }).catch(() => null);
     return typeof reply?.text === "string" ? reply.text : null;
   }
+
+  /** Answered by the evaluator, reading values by descriptor (#559). */
+  readonly inspector: VariableInspector = {
+    request: async (command, args) => {
+      const { body } = await this.#request(command, { args });
+      if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error(`no ${command} reply`);
+      return body as CdpParams;
+    },
+  };
 
   /** None: top-level declarations here are properties of globalThis. */
   lexicalNames(): Promise<string[]> {

@@ -78,7 +78,8 @@ function isObjectLike(value) {
   return value !== null && (typeof value === "object" || typeof value === "function");
 }
 
-function isProxy(value) {
+/** Whether `value` is a Proxy, where the runtime can tell. */
+export function isProxy(value) {
   if (!isObjectLike(value) || !detectProxy) return false;
   try {
     return detectProxy(value);

@@ -6,6 +6,14 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- Bun, workerd, celld and browser kernels now answer the Variables
+  inspector's `inspectVariables`, `variables` (with paging, `filter`,
+  `query`, `sortBy` and `sortDir`) and `richInspectVariables` requests,
+  reading values by property descriptor so no getter runs. They list
+  `"variable_inspector"` in `kernel_info_reply`'s `supported_features` and
+  still report `debugger: false`; stepping and breakpoints are refused. See
+  [Debugger](https://cdp-kernel.org/docs/debugger#without-a-debugger)
+  ([#559](https://github.com/tlockney/cdp-kernel/issues/559)).
 - The debugger's variable inspector now expands `Map` and `Set` entries,
   omits array `length` noise, shows concise inline previews and
   DataFrame/table dimensions without invoking getters, supports DAP

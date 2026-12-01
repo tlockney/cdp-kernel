@@ -212,3 +212,6 @@ See [Interrupts](integrations.md#interrupts) for a diagram.
 
 JupyterLab's debugger needs V8's `Debugger` domain, which only the CDP
 targets expose, so the Bun kernelspec doesn't advertise one.
+Variables can still be read: the kernel answers a Variables panel's
+requests from the evaluator
+([Without a debugger](debugger.md#without-a-debugger)).

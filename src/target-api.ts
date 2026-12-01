@@ -43,6 +43,8 @@ export interface KernelTarget {
   inspect(path: string, detail: number): Promise<string | null>;
   /** The Debugger domain, on targets driven over CDP (#18). */
   readonly debug?: DebugChannel;
+  /** Read-only variable inspection, on targets without a debugger (#559). */
+  readonly inspector?: VariableInspector;
   /** Answers the target's pending prompt; `interrupted` makes it throw instead (#121). */
   replyInput(value: string | null, interrupted?: boolean): void;
   /** What the host waits on, for a kernel that has stopped answering (#237). */
@@ -52,6 +54,15 @@ export interface KernelTarget {
   /** The target process's memory and CPU time, for usage_request (#409). */
   usage?(): Promise<TargetUsage>;
   kill(): void;
+}
+
+/** The DAP requests a target without a debugger answers, for the Variables inspector (#559). */
+export type VariableInspectorCommand = "inspectVariables" | "variables" | "richInspectVariables";
+
+/** Read-only variable inspection in the target: see runtime/evaluator.mjs's createVariableInspector (#559). */
+export interface VariableInspector {
+  /** The request's DAP response body; rejects when the target can't answer. */
+  request(command: VariableInspectorCommand, args: CdpParams): Promise<CdpParams>;
 }
 
 /** What a target measured of its own process; a field it can't measure is left out (#409). */

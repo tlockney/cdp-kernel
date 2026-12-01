@@ -262,7 +262,8 @@ import that isn't served to the language service is still an error
 - `prompt()` and `confirm()` answer as when the frontend has no stdin. A
   synchronous prompt in a Worker needs `SharedArrayBuffer` and
   `Atomics.wait`, so a cross-origin isolated page (COOP and COEP headers).
-- The visual debugger: a page has no CDP.
+- The visual debugger: a page has no CDP. A Variables panel can still
+  read variables ([Without a debugger](debugger.md#without-a-debugger)).
 - `Deno.*` and Node's builtins, beyond what esm.sh polyfills for `node:`
   imports.
 - Files: `jupyter.image(path)` has no file system to read.

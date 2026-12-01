@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chownSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chownSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -52,6 +52,17 @@ test("workerdConfig serves the driver on a Unix socket with UnsafeEval and secre
   for (const name of WORKER_MODULES) assert.ok(config.includes(`esModule = embed "${name}"`), name);
   assert.ok(config.indexOf(WORKER_MODULES[0]) < config.indexOf(WORKER_MODULES[1]), "main module first");
   assert.doesNotMatch(config, /\d+\.\d+\.\d+\.\d+:\d+/, "no TCP listener");
+});
+
+test("WORKER_MODULES holds every runtime module the driver imports, variables.mjs included (#559)", () => {
+  // workerd loads only the modules its config embeds.
+  for (const name of WORKER_MODULES) {
+    const source = readFileSync(join(REPO, "runtime", name), "utf8");
+    for (const [, imported] of source.matchAll(/^import [^;]*?from "\.\/([\w-]+\.mjs)";/gm)) {
+      assert.ok(WORKER_MODULES.includes(imported), `${name} imports ${imported}`);
+    }
+  }
+  assert.ok(WORKER_MODULES.includes("variables.mjs"));
 });
 
 test("workerdConfig lists nodejs_compat only before it became the default", () => {
@@ -195,6 +206,17 @@ test("cells run inside a request: timers, randomness and globals that persist", 
   const { result } = await run("a + 2 + n");
   assert.equal(result.type, "number");
   assert.ok((await target.propertyNames("globalThis")).includes("a"));
+});
+
+test("the inspector lists a cell's variables and expands them inside the request (#559)", { skip }, async (t) => {
+  const { target, run } = await launch(t);
+  await run("const point = { x: 1, y: [2, 3] };\nlet n: number = 4");
+  const { variables } = await target.inspector.request("inspectVariables", {}) as { variables: { name: string; variablesReference: number }[] };
+  assert.deepEqual(variables.map((v) => v.name), ["point", "n"]);
+  const children = await target.inspector.request("variables", { variablesReference: variables[0].variablesReference });
+  assert.deepEqual((children.variables as { name: string; evaluateName: string }[]).map((v) => [v.name, v.evaluateName]), [["x", "point.x"], ["y", "point.y"]]);
+  const rich = await target.inspector.request("richInspectVariables", { variableName: "point.y" });
+  assert.match(String((rich.data as Record<string, string>)["text/plain"]), /2.*3/);
 });
 
 test("console output and display messages arrive in order", { skip }, async (t) => {

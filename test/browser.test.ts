@@ -246,6 +246,30 @@ test("cells run in a browser Worker, with types stripped and state kept", { skip
   assert.ok((completions.matches as string[]).includes("Math"), String(completions.matches));
 });
 
+test("the Variables inspector reads a cell's variables, without a debugger (#559)", { skip }, async (t) => {
+  const { execute, request } = await open(t);
+  const info = of(await request("shell", "kernel_info_request", {}), "kernel_info_reply")[0];
+  assert.equal(info.debugger, false);
+  assert.ok((info.supported_features as string[]).includes("variable_inspector"));
+
+  await execute("const rows: number[] = [5, 1, 3];\nconst cfg = { name: 'x' };");
+  const debug = async (command: string, args: object = {}) =>
+    of(await request("control", "debug_request", { type: "request", seq: 1, command, arguments: args }), "debug_reply")[0] as {
+      success: boolean;
+      body: Record<string, unknown>;
+    };
+  const listed = await debug("inspectVariables");
+  assert.equal(listed.success, true);
+  const variables = listed.body.variables as { name: string; variablesReference: number }[];
+  // Not the preload's globalThis.device: it was there before the first cell.
+  assert.deepEqual(variables.map((v) => v.name), ["rows", "cfg"]);
+  const page = await debug("variables", { variablesReference: variables[0].variablesReference, filter: "indexed", start: 1, count: 2 });
+  assert.deepEqual((page.body.variables as { value: string }[]).map((v) => v.value), ["1", "3"]);
+  const rich = await debug("richInspectVariables", { variableName: "cfg.name" });
+  assert.equal((rich.body.data as Record<string, string>)["text/plain"], "'x'");
+  assert.equal((await debug("next")).success, false);
+});
+
 test("jupyter.sql fails when DuckDB's worker can't load, and retries on the next call (#539)", { skip }, async (t) => {
   const { execute } = await open(t);
   t.after(() => delete FILES["/duckdb/eh.worker.js"]);
