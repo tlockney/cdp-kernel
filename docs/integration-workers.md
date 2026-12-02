@@ -279,6 +279,6 @@ See [Interrupts](integrations.md#interrupts) for a diagram.
   needs Node APIs Workers lacks, won't load.
 - **No step debugger**, as on Bun (read-only variable inspection is
   supported via `"variable_inspector"` in `supported_features`; see
-  [Debugger](debugger.md)).
+  [Without a debugger](debugger.md#without-a-debugger)).
 
 [Known gaps](known-gaps.md) lists the rest, per runtime.

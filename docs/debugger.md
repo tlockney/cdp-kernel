@@ -3,9 +3,8 @@
 On Node and Deno kernels, JupyterLab's visual debugger works as it does
 for Python. Bun, workerd, celld and browser kernels don't run over an
 inspector, so they have no step debugger or breakpoints, though they still
-provide read-only variable inspection (`inspectVariables`, paged/filtered/sorted
-`variables`, and `richInspectVariables`) advertised via `"variable_inspector"`
-in `kernel_info_reply.supported_features`.
+provide read-only variable inspection
+([Without a debugger](#without-a-debugger)).
 
 This page is about JupyterLab (and Jupyter Notebook 7, which shares its
 debugger), whether served by Jupyter or by
@@ -122,3 +121,40 @@ already holds (`src/debugger.ts`):
 `CDPK_DEBUG_TRACE=1` logs every debug request, reply and event to the
 Jupyter server's log. [Node and Deno](integration-cdp.md#the-debugger)
 covers how this fits with the rest of the CDP integration.
+
+## Without a debugger
+
+Bun, workerd, celld and the browser run cells in the kernel's own
+evaluator (`runtime/evaluator.mjs`), where every top-level declaration is
+a property of `globalThis`. There the kernel answers the requests a
+Variables panel sends, such as
+[Ganymede](https://ganymede-server.com/)'s, but nothing that steps or
+pauses:
+
+- `kernel_info_reply` has `debugger: false` and lists
+  `"variable_inspector"` in `supported_features`.
+- `inspectVariables` lists the `globalThis` properties the cells added.
+  Globals that were there before (the runtime's, the kernel's and a
+  browser page's preload modules') are left out. Each is read by its
+  property descriptor, so a getter never runs.
+- `variables` expands a value with the same paging, `filter`, `query`,
+  `sortBy` and `sortDir` as on Node and Deno. References stay valid for
+  the last four `inspectVariables` calls, so an open view keeps working
+  while the panel refreshes.
+- `richInspectVariables` shows a value's MIME bundle, as a cell's result
+  would. `variableName` is a name or an `evaluateName` from `variables`
+  (`a.b`, `a[0]`, `a["key"]`, `m.get("key")`), resolved without running
+  getters or calls.
+- On Bun, workerd and celld the inspector won't traverse a Proxy, so its
+  traps never run. A browser Worker can't tell a Proxy from its target,
+  so there a Proxy (a Vue, MobX or Immer store, say) may run its
+  `ownKeys`, `getOwnPropertyDescriptor` or `getPrototypeOf` traps. Its
+  getters still don't run.
+- `debugInfo` reports paging, filter and sort, `supportsPureEvaluate:
+  false` and `isStarted: false`. Breakpoints, stepping and `evaluate`
+  fail with a message saying the runtime has no debugger.
+
+The target answers between a cell's `await`s, so a request sent while a
+cell computes without awaiting waits for it. These requests are handled
+beside the control queue, so they never hold up an interrupt or a
+shutdown.

@@ -252,7 +252,8 @@ import that isn't served to the language service is still an error
   paged/filtered/sorted `variables`, and `richInspectVariables`),
   advertised via `"variable_inspector"` in
   `kernel_info_reply.supported_features` (with `debugger: false` and
-  `supportsPureEvaluate: false`).
+  `supportsPureEvaluate: false`; see
+  [Without a debugger](debugger.md#without-a-debugger)).
 - Interrupt. A cell waiting on a promise is abandoned and the Worker keeps
   its state, as on workerd, and
   [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal)
