@@ -6,6 +6,10 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- The `jupyter` namespace page now labels cdp-kernel's own members as
+  "cdp-kernel addition, not in `deno jupyter`" instead of "Not in Deno",
+  which read as a Deno runtime limit
+  ([#560](https://github.com/tlockney/cdp-kernel/issues/560)).
 - `docs/debugger.md` has a "Without a debugger" section on variable
   inspection for Bun, workerd, celld and browser kernels, linked from
   their pages ([#566](https://github.com/tlockney/cdp-kernel/issues/566)).
