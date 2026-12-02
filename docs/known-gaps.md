@@ -31,7 +31,8 @@
   read-only `evaluate`) is for Node and Deno targets only. Bun, workerd,
   celld and browser targets support read-only variable inspection
   (`inspectVariables`, paged/filtered/sorted `variables`, and
-  `richInspectVariables`) without breakpoints or stepping. Breakpoints are
+  `richInspectVariables`) without breakpoints or stepping
+  ([Without a debugger](debugger.md#without-a-debugger)). Breakpoints are
   per line, conditional breakpoints and logpoints aren't supported,
   variables can't be set from the debugger, and "copy to globals" isn't
   offered.

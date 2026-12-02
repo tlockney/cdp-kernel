@@ -6,6 +6,10 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `docs/debugger.md` has a "Without a debugger" section on variable
+  inspection for Bun, workerd, celld and browser kernels, linked from
+  their pages ([#566](https://github.com/tlockney/cdp-kernel/issues/566)).
+
 ## 0.18.0 (2026-12-02)
 
 - Non-CDP targets (**browser**, **bun**, **workerd** and **celld**) now

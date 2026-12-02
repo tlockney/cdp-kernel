@@ -215,4 +215,4 @@ targets expose, so the Bun kernelspec doesn't advertise `debugger: true`.
 Read-only variable inspection (`inspectVariables`, paged/filtered/sorted
 `variables`, and `richInspectVariables`) is still supported and advertised
 via `"variable_inspector"` in `kernel_info_reply.supported_features`
-([Debugger](debugger.md)).
+([Without a debugger](debugger.md#without-a-debugger)).
