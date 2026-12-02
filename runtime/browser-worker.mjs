@@ -180,6 +180,11 @@ function install({ base, cdn: cdnBase, modules: moduleMap, params, version }) {
     broadcastResult: jupyter.broadcastResult,
     // execute_request's user_expressions (#340).
     formatJson: async (value) => JSON.stringify(await jupyter.namespace.format(value)),
+    // Variable inspector's rich bundle (#559), synchronously as on CDP targets.
+    richBundle(value) {
+      const bundle = jupyter.formatNow(value);
+      return JSON.stringify(typeof bundle?.then === "function" ? { "text/plain": inspect(value, { depth: 2 }) } : bundle);
+    },
     // jupyter.signal (#418, #421): a new one as each cell starts; the host
     // aborts the running ones on interrupt.
     startCell: jupyter.startCell,
@@ -199,13 +204,14 @@ function install({ base, cdn: cdnBase, modules: moduleMap, params, version }) {
   globalThis.jupyter = jupyter.namespace;
   globalThis.prompt = jupyter.prompt;
   globalThis.confirm = jupyter.confirm;
-  handle = createHandler(globalThis.__cdpk, (code) => (0, eval)(code));
 }
 
 async function answer(req) {
   if (req.op === "info") {
     install(req);
     await preload(req.preload, req.base);
+    // Snapshot baseline globals after runtime setup and preloads (#559).
+    handle = createHandler(globalThis.__cdpk, (code) => (0, eval)(code));
     return { userAgent: globalThis.navigator?.userAgent ?? "" };
   }
   if (handle === null) throw new Error("the driver wasn't sent info first");

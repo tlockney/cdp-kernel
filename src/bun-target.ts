@@ -16,7 +16,7 @@ import { transformCellForEval } from "./transform.ts";
 import { runtimeDir, VERSION } from "./package.ts";
 import { killOnExit } from "./children.ts";
 import { Gates, Interrupted, isTargetMessage, type KernelTarget, parseBundle, parseJson, PipeDemux, type TargetEvents, type TargetMessage } from "./target.ts";
-import { type ExitReason, type TargetUsage, withStartTimeout } from "./target-api.ts";
+import { createVariableInspector, type ExitReason, type TargetUsage, withStartTimeout } from "./target-api.ts";
 import { processUsage } from "./usage.ts";
 
 /**
@@ -53,6 +53,7 @@ export class BunTarget implements KernelTarget {
   readonly runtime = "bun";
   readonly versions = { runtime: "", engine: "" };
   readonly transform = transformCellForEval;
+  readonly inspector = createVariableInspector((op, params) => this.#request(op, params));
   readonly #child: ChildProcess;
   readonly #channel: Duplex;
   readonly #stdout: PipeDemux;

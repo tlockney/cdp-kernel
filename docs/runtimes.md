@@ -21,6 +21,7 @@ page covers what differs.
 | | Node, Deno | Bun | workerd, celld |
 |---|---|---|---|
 | [Debugger](debugger.md) | yes | no | no |
+| Variable inspector | yes (with read-only eval) | yes (read-only) | yes (read-only) |
 | `prompt()`, `confirm()` | yes | yes | no: return `null` / `false` |
 | `jupyter.image(path)` | yes | yes | no file system: pass bytes |
 | Interrupt a waiting cell | keeps state | keeps state | keeps state |

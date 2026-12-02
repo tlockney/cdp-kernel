@@ -11,6 +11,15 @@ Issue and pull request numbers refer to
   which read as a Deno runtime limit
   ([#560](https://github.com/tlockney/cdp-kernel/issues/560)).
 
+## 0.18.0 (2026-12-02)
+
+- Non-CDP targets (**browser**, **bun**, **workerd** and **celld**) now
+  support read-only variable inspection (`debugInfo`, `inspectVariables`,
+  paged/filtered/sorted `variables` and `richInspectVariables`) via
+  `runtime/evaluator.mjs` and `runtime/variables.mjs`, advertising
+  `"variable_inspector"` in `kernel_info_reply.supported_features` while
+  keeping `debugger: false` and `supportsPureEvaluate: false`
+  ([#559](https://github.com/tlockney/cdp-kernel/issues/559)).
 - The debugger's variable inspector now expands `Map` and `Set` entries,
   omits array `length` noise, shows concise inline previews and
   DataFrame/table dimensions without invoking getters, supports DAP

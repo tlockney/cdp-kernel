@@ -2,7 +2,7 @@
 // back: the part of src/target.ts with no Node imports, so the kernel's
 // message handling (src/kernel-core.ts) also loads in a browser.
 
-import type { CdpParams, EvaluateResult, RemoteObject } from "./cdp.ts";
+import { type CdpParams, type EvaluateResult, isRecord, type RemoteObject } from "./cdp.ts";
 import type { DebugChannel } from "./debugger.ts";
 import type { CellTransformOptions } from "./transform.ts";
 
@@ -13,6 +13,46 @@ export type RuntimeName = CdpRuntime | "bun" | "workerd" | "celld";
 
 /** Every target: the runtimes a kernelspec names, and the browser's Worker (src/browser/). */
 export type TargetRuntime = RuntimeName | "browser";
+
+/** Read-only variable inspection on targets without CDP (#559). */
+export interface VariableInspectorChannel {
+  inspectVariables(): Promise<CdpParams>;
+  variables(args: CdpParams): Promise<CdpParams>;
+  richInspectVariables(variableName: string): Promise<CdpParams>;
+}
+
+/**
+ * Wraps a non-CDP target's `#request` method in a `VariableInspectorChannel`,
+ * stripping transport envelope fields (`kind`, `id`) from evaluator replies (#559).
+ */
+export function createVariableInspector(
+  request: (op: string, params?: CdpParams) => Promise<CdpParams>,
+): VariableInspectorChannel {
+  return {
+    async inspectVariables(): Promise<CdpParams> {
+      const reply = await request("inspectVariables");
+      return { variables: Array.isArray(reply.variables) ? reply.variables : [] };
+    },
+    async variables(args: CdpParams): Promise<CdpParams> {
+      const reply = await request("variables", { args });
+      const body: CdpParams = { variables: Array.isArray(reply.variables) ? reply.variables : [] };
+      if (typeof reply.total === "number") body.total = reply.total;
+      if (typeof reply.totalMatched === "number") body.totalMatched = reply.totalMatched;
+      if (reply.truncated === true) body.truncated = true;
+      return body;
+    },
+    async richInspectVariables(variableName: string): Promise<CdpParams> {
+      const reply = await request("richInspectVariables", { variableName });
+      if (reply.found === false) {
+        throw new Error(typeof reply.message === "string" ? reply.message : `cannot inspect ${variableName}`);
+      }
+      return {
+        data: isRecord(reply.data) ? reply.data : {},
+        metadata: isRecord(reply.metadata) ? reply.metadata : {},
+      };
+    },
+  };
+}
 
 /** What the kernel needs from a target runtime. */
 export interface KernelTarget {
@@ -43,6 +83,8 @@ export interface KernelTarget {
   inspect(path: string, detail: number): Promise<string | null>;
   /** The Debugger domain, on targets driven over CDP (#18). */
   readonly debug?: DebugChannel;
+  /** Read-only variable inspection, on non-CDP targets (#559). */
+  readonly inspector?: VariableInspectorChannel;
   /** Answers the target's pending prompt; `interrupted` makes it throw instead (#121). */
   replyInput(value: string | null, interrupted?: boolean): void;
   /** What the host waits on, for a kernel that has stopped answering (#237). */

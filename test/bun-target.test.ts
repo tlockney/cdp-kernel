@@ -149,3 +149,38 @@ for (const write of ["process.stdout.write", "console.log", "console.error"]) {
     assert.equal((await result).result.type, "string");
   });
 }
+
+test("inspector lists user globals, slices collections, and formats rich bundles in Bun (#559)", { skip }, async (t) => {
+  const { target, run } = await launch(t);
+  await run(`
+    const score: number = 7;
+    const bag = new Map([["card", jupyter.html\`<i>Bun</i>\`], ["num", 99]]);
+    let getterHits = 0;
+    Object.defineProperty(globalThis, "lazy", {
+      enumerable: true,
+      configurable: true,
+      get() { getterHits++; return 1; },
+    });
+  `);
+
+  const listed = await target.inspector.inspectVariables();
+  const vars = listed.variables as Record<string, unknown>[];
+  const byName = new Map(vars.map((v) => [String(v.name), v]));
+  assert.ok(!byName.has("Bun"), "runtime global hidden");
+  assert.ok(!byName.has("jupyter"), "kernel global hidden");
+  assert.equal(byName.get("score")?.value, "7");
+  assert.equal(byName.get("lazy")?.type, "getter");
+
+  const bagRef = Number(byName.get("bag")?.variablesReference);
+  assert.ok(bagRef > 0);
+  const sliced = await target.inspector.variables({ variablesReference: bagRef, query: "num" });
+  assert.equal(sliced.total, 2);
+  assert.equal(sliced.totalMatched, 1);
+
+  const rich = await target.inspector.richInspectVariables('bag.get("card")');
+  assert.equal((rich.data as Record<string, unknown>)["text/html"], "<i>Bun</i>");
+  await assert.rejects(target.inspector.richInspectVariables("lazy"), /accessor/);
+
+  const after = await target.inspector.inspectVariables();
+  assert.equal((after.variables as Record<string, unknown>[]).find((v) => v.name === "getterHits")?.value, "0");
+});

@@ -79,6 +79,7 @@ calls nothing else, so this list is the complete contract:
 | `propertyNames(expr)`, `lexicalNames()` | Tab completion. |
 | `inspect(path, detail)` | Shift+Tab inspection, without running user code. |
 | `debug` | The V8 `Debugger` domain, on Node and Deno only ([Debugger](debugger.md)). |
+| `inspector` | Optional. Read-only variable inspection (`inspectVariables`, paged/filtered/sorted `variables`, `richInspectVariables`) on non-CDP targets: Bun, workerd, celld and browser ([Debugger](debugger.md)). |
 | `replyInput(value)` | The frontend's answer to an `input_request`. |
 | `usage()` | Optional. The target process's memory and CPU time, for `usage_request` (see [Resource usage](#resource-usage)). Node, Deno, Bun and workerd. |
 | `notice` | A line shown once, in the first cell, such as which project's bindings loaded. |

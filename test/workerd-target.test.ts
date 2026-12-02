@@ -411,3 +411,46 @@ test("a driver message that isn't JSON stops the target instead of throwing out 
   assert.doesNotThrow(() => deliver("not json"));
   assert.equal(stopped, true, "the runtime was stopped");
 });
+
+test("inspector lists user globals, slices collections, and formats rich bundles in workerd (#559)", { skip }, async (t) => {
+  const { target, run } = await launch(t);
+  await run(`
+    const answer: number = 42;
+    const moons = new Map([["ganymede", jupyter.html\`<b>Ganymede</b>\`], ["io", "volcanic"]]);
+    let getterHits = 0;
+    Object.defineProperty(globalThis, "lazyProp", {
+      enumerable: true,
+      configurable: true,
+      get() { getterHits++; return "nope"; },
+    });
+  `);
+
+  const listed = await target.inspector.inspectVariables();
+  const vars = listed.variables as Record<string, unknown>[];
+  const byName = new Map(vars.map((v) => [String(v.name), v]));
+  assert.ok(!byName.has("env"), "workerd baseline env hidden");
+  assert.ok(!byName.has("jupyter"), "kernel global hidden");
+  assert.equal(byName.get("answer")?.value, "42");
+  assert.equal(byName.get("moons")?.collectionKind, "map");
+  assert.equal(byName.get("lazyProp")?.type, "getter");
+
+  const moonsRef = Number(byName.get("moons")?.variablesReference);
+  assert.ok(moonsRef > 0);
+  const sliced = await target.inspector.variables({
+    variablesReference: moonsRef,
+    query: "io",
+    start: 0,
+    count: 10,
+  });
+  assert.equal(sliced.total, 2);
+  assert.equal(sliced.totalMatched, 1);
+  assert.equal(((sliced.variables as { name: string }[])[0]).name, '"io"');
+
+  const rich = await target.inspector.richInspectVariables('moons.get("ganymede")');
+  assert.equal((rich.data as Record<string, unknown>)["text/html"], "<b>Ganymede</b>");
+
+  await assert.rejects(target.inspector.richInspectVariables("lazyProp"), /accessor/);
+  const after = await target.inspector.inspectVariables();
+  const afterVars = after.variables as Record<string, unknown>[];
+  assert.equal(afterVars.find((v) => v.name === "getterHits")?.value, "0");
+});

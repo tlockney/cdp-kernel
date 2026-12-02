@@ -208,6 +208,7 @@ export class Kernel {
       createDebugger: runtime === "node" || runtime === "deno"
         ? (publish, transformOptions) => new Debugger(publish, transformOptions)
         : undefined,
+      variableInspector: runtime === "bun" || runtime === "workerd" || runtime === "celld",
       usage: (target) => usage.reply(target),
       readSource,
       kernelFiles: kernelFiles(),

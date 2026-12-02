@@ -6,7 +6,15 @@
 // (transformCellForEval).
 
 import { asEvaluateResult, type CdpParams, type EvaluateResult, isRecord, type RemoteObject } from "../cdp.ts";
-import { type ExitReason, Interrupted, isTargetMessage, type KernelTarget, parseBundle, type TargetEvents } from "../target-api.ts";
+import {
+  createVariableInspector,
+  type ExitReason,
+  Interrupted,
+  isTargetMessage,
+  type KernelTarget,
+  parseBundle,
+  type TargetEvents,
+} from "../target-api.ts";
 import { VERSION } from "../package.ts";
 import { transformCellForEval } from "../transform.ts";
 
@@ -77,6 +85,7 @@ export class BrowserTarget implements KernelTarget {
   readonly runtime = "browser" as const;
   readonly versions: { runtime: string; engine: string } = { runtime: "", engine: "" };
   readonly transform = transformCellForEval;
+  readonly inspector = createVariableInspector((op, params) => this.#request(op, params));
   readonly #worker: WorkerLike;
   readonly #events: TargetEvents;
   readonly #pending = new Map<number, Pending>();

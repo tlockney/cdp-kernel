@@ -12,6 +12,15 @@ export interface EvaluatorShim {
   startCell?(): void;
   /** Aborts the running cell's and comm handlers' jupyter.signal, after an interrupt (#418). */
   abortSignal?(cellRunning?: boolean): void;
+  /** Synchronously formats a value's rich MIME bundle as JSON (#559). */
+  richBundle?(value: unknown): string;
+}
+
+export interface EvaluatorOptions {
+  /** Global object to inspect for user variables; defaults to globalThis. */
+  scope?: Record<string, unknown>;
+  /** Initial global names hidden from inspectVariables; defaults to Object.keys(scope). */
+  baselineGlobals?: Iterable<string>;
 }
 
 /** A request from the host: an `op` plus its parameters. */
@@ -23,4 +32,8 @@ export interface EvaluatorRequest {
 export type Handler = (request: EvaluatorRequest) => Promise<{ [key: string]: unknown }>;
 
 export function propertyNames(value: unknown): string[];
-export function createHandler(shim: EvaluatorShim, evaluate?: (code: string) => unknown): Handler;
+export function createHandler(
+  shim: EvaluatorShim,
+  evaluate?: (code: string) => unknown,
+  options?: EvaluatorOptions,
+): Handler;

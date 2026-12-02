@@ -24,7 +24,7 @@ import {
 } from "./transform.ts";
 import { checkIsComplete, codePointToUtf16Index, exprAtCursor, inspectTarget, utf16ToCodePointIndex } from "./text.ts";
 import { type HistoryEntry, queryHistory } from "./history.ts";
-import type { EvaluateResult } from "./cdp.ts";
+import { type CdpParams, type EvaluateResult, isRecord } from "./cdp.ts";
 import { buildTraceback, type CallFrame, type CellRecord, cellName, TRACEBACK_MIME } from "./traceback.ts";
 
 /** The channels a frontend sends requests on. */
@@ -88,6 +88,8 @@ export interface KernelHost {
   readonly capabilities?: JsonObject;
   /** JupyterLab's visual debugger, for targets driven over CDP (#18). */
   createDebugger?(publish: (event: JsonObject) => void, transformOptions: () => CellTransformOptions): Debugger;
+  /** Read-only variable inspection, for targets without CDP (#559). */
+  readonly variableInspector?: boolean;
   /** usage_reply's content: the host's and the running target's (null while none runs) memory and CPU (#409). */
   usage?(target: KernelTarget | null): Promise<JsonObject>;
   /** A file's source, for the lines around a traceback frame (#322). */
@@ -188,6 +190,8 @@ class ShellQueue {
 
 /** Cells remembered for tracebacks: a frame can be in a function any earlier cell defined. */
 const MAX_CELLS = 1000;
+/** Per-target reference stride so variable refs from an exited target never collide after restart (#559). */
+const INSPECTOR_EPOCH_STRIDE = 10_000_000;
 
 interface ErrorContent extends JsonObject {
   ename: string;
@@ -245,6 +249,8 @@ export class KernelCore {
   #noticeShownFor: KernelTarget | null = null;
   /** JupyterLab's visual debugger, for targets driven over CDP (#18). */
   readonly #debugger: Debugger | null;
+  #inspectorSeq = 0;
+  #inspectorEpoch = 0;
   /** Typed completion from TypeScript's language service (#273). */
   readonly #types: TypeService | null;
   /** Cells run with store_history, for history_request (#10). */
@@ -530,6 +536,7 @@ export class KernelCore {
         }),
       exit: (code, note, reason = "exit") => {
         this.#target = null;
+        this.#inspectorEpoch++;
         // What its cells declared died with it.
         this.#types?.reset();
         // Its prompt, if any, died with it; a late reply is dropped.
@@ -730,10 +737,119 @@ export class KernelCore {
       help_links: [],
       debugger: this.#debugger !== null,
       // What current ipykernel advertises; JupyterLab itself goes by the
-      // kernelspec's metadata.debugger.
-      supported_features: [...(this.#debugger !== null ? ["debugger"] : []), "kernel subshells"],
+      // kernelspec's metadata.debugger. Non-CDP targets keep `debugger: false`
+      // and advertise `"variable_inspector"` so variable viewers work without
+      // enabling step-debugger UI (#559).
+      supported_features: [
+        ...(this.#debugger !== null ? ["debugger"] : this.#hasVariableInspector ? ["variable_inspector"] : []),
+        "kernel subshells",
+      ],
       ...(this.#host.capabilities ? { capabilities: this.#host.capabilities } : {}),
     };
+  }
+
+  get #hasVariableInspector(): boolean {
+    if (this.#debugger !== null || this.#host.variableInspector === false) return false;
+    return this.#host.variableInspector === true || this.#target?.inspector !== undefined;
+  }
+
+  #tagInspectorBody(body: CdpParams, epoch: number): CdpParams {
+    if (epoch === 0 || !Array.isArray(body.variables)) return body;
+    const offset = epoch * INSPECTOR_EPOCH_STRIDE;
+    const variables = body.variables.map((item) => {
+      if (!isRecord(item)) return item;
+      const ref = Number(item.variablesReference);
+      if (!Number.isInteger(ref) || ref <= 0 || ref >= INSPECTOR_EPOCH_STRIDE) return item;
+      return { ...item, variablesReference: offset + ref };
+    });
+    return { ...body, variables };
+  }
+
+  /**
+   * Read-only variable inspection DAP handler for non-CDP targets (#559):
+   * answers `debugInfo`, `inspectVariables`, `variables`, and
+   * `richInspectVariables`, and rejects step-debugger commands cleanly.
+   */
+  async #handleVariableInspector(request: JsonObject): Promise<JsonObject> {
+    const command = String(request.command ?? "");
+    const args: CdpParams = isRecord(request.arguments) ? request.arguments : {};
+    if (!this.#hasVariableInspector) {
+      return {
+        type: "response",
+        seq: ++this.#inspectorSeq,
+        request_seq: request.seq,
+        command,
+        success: false,
+        message: `${this.#runtime} targets have no debugger`,
+        body: {},
+      };
+    }
+    try {
+      let body: CdpParams;
+      switch (command) {
+        case "debugInfo":
+          body = {
+            isStarted: false,
+            hashMethod: "",
+            hashSeed: 0,
+            tmpFilePrefix: "",
+            tmpFileSuffix: "",
+            breakpoints: [],
+            stoppedThreads: [],
+            richRendering: true,
+            supportsVariablePaging: true,
+            supportsVariableFilter: true,
+            supportsVariableSort: true,
+            supportsPureEvaluate: false,
+            exceptionPaths: [],
+            copyToGlobals: false,
+          };
+          break;
+        case "inspectVariables": {
+          const target = this.#target;
+          const inspector = target?.inspector;
+          const epoch = this.#inspectorEpoch;
+          if (!inspector) {
+            body = { variables: [] };
+          } else {
+            const raw = await inspector.inspectVariables();
+            body = this.#target === target ? this.#tagInspectorBody(raw, epoch) : { variables: [] };
+          }
+          break;
+        }
+        case "variables": {
+          const target = this.#target;
+          const inspector = target?.inspector;
+          const epoch = this.#inspectorEpoch;
+          const ref = Number(args.variablesReference);
+          if (!inspector || !Number.isInteger(ref) || ref <= 0) {
+            body = { variables: [] };
+          } else {
+            const refEpoch = Math.floor(ref / INSPECTOR_EPOCH_STRIDE);
+            const innerRef = ref - refEpoch * INSPECTOR_EPOCH_STRIDE;
+            if (refEpoch !== epoch || innerRef <= 0) {
+              body = { variables: [] };
+            } else {
+              const raw = await inspector.variables({ ...args, variablesReference: innerRef });
+              body = this.#target === target ? this.#tagInspectorBody(raw, epoch) : { variables: [] };
+            }
+          }
+          break;
+        }
+        case "richInspectVariables": {
+          const inspector = this.#target?.inspector;
+          if (!inspector) throw new Error("no target running");
+          body = await inspector.richInspectVariables(String(args.variableName ?? ""));
+          break;
+        }
+        default:
+          throw new Error(`${this.#runtime} targets have no debugger (only read-only variable inspection is supported)`);
+      }
+      return { type: "response", seq: ++this.#inspectorSeq, request_seq: request.seq, command, success: true, body: body as JsonObject };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { type: "response", seq: ++this.#inspectorSeq, request_seq: request.seq, command, success: false, message, body: {} };
+    }
   }
 
   // --- control channel ------------------------------------------------------
@@ -741,9 +857,16 @@ export class KernelCore {
   async #handleControl(msg: KernelMessage, peer: string): Promise<void> {
     // A frontend polls usage, and measuring can take a moment (`ps` on
     // macOS): answer it beside the queue, so an interrupt or shutdown
-    // never waits behind a poll (#409).
-    if (msg.header.msg_type === "usage_request") {
-      void this.#handleControlRequest(msg, peer).catch((err) => this.#log(`usage_request failed: ${err}`));
+    // never waits behind a poll (#409). On single-threaded non-CDP targets
+    // (browser, bun, workerd, celld), a variable-inspector debug_request
+    // queues behind a busy cell or blocking prompt(), so dispatch it beside
+    // the control queue too so interrupt_request and shutdown_request are
+    // never deadlocked (#559).
+    if (
+      msg.header.msg_type === "usage_request" ||
+      (msg.header.msg_type === "debug_request" && this.#debugger === null)
+    ) {
+      void this.#handleControlRequest(msg, peer).catch((err) => this.#log(`${msg.header.msg_type} failed: ${err}`));
       return;
     }
     return this.#handleControlRequest(msg, peer);
@@ -813,7 +936,7 @@ export class KernelCore {
       case "debug_request": {
         let reply: JsonObject;
         if (this.#debugger === null) {
-          reply = { type: "response", request_seq: msg.content.seq, command: msg.content.command, success: false, message: `${this.#runtime} targets have no debugger`, body: {} };
+          reply = await this.#handleVariableInspector(msg.content);
         } else {
           // Everything but debugInfo talks to the target, so make sure there is one.
           if (msg.content.command !== "debugInfo") await this.#ensureTarget().catch(() => null);
