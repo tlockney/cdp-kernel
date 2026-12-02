@@ -6,6 +6,8 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+## 0.18.0 (2026-12-02)
+
 - Non-CDP targets (**browser**, **bun**, **workerd** and **celld**) now
   support read-only variable inspection (`debugInfo`, `inspectVariables`,
   paged/filtered/sorted `variables` and `richInspectVariables`) via
