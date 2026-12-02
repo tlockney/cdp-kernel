@@ -6,6 +6,11 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- The `jupyter` namespace page now labels cdp-kernel's own members as
+  "cdp-kernel addition, not in `deno jupyter`" instead of "Not in Deno",
+  which read as a Deno runtime limit
+  ([#560](https://github.com/tlockney/cdp-kernel/issues/560)).
+
 ## 0.18.0 (2026-12-02)
 
 - Non-CDP targets (**browser**, **bun**, **workerd** and **celld**) now

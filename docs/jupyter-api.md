@@ -32,30 +32,30 @@ at the end.
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.table(value, options?)`](#tables) | Show rows as a table that every frontend can display, with a text summary for agents. Not in Deno. |
-| [`` jupyter.sql`...` ``](#sql-with-duckdb) | Run SQL on an in-memory DuckDB database; results show as tables. Not in Deno. |
-| [`jupyter.chart(chart, options?)`](#charts) | Draw a Vega-Lite spec or an Observable Plot chart as one SVG, with a text summary. Not in Deno. |
+| [`jupyter.table(value, options?)`](#tables) | Show rows as a table that every frontend can display, with a text summary for agents. cdp-kernel addition, not in `deno jupyter`. |
+| [`` jupyter.sql`...` ``](#sql-with-duckdb) | Run SQL on an in-memory DuckDB database; results show as tables. cdp-kernel addition, not in `deno jupyter`. |
+| [`jupyter.chart(chart, options?)`](#charts) | Draw a Vega-Lite spec or an Observable Plot chart as one SVG, with a text summary. cdp-kernel addition, not in `deno jupyter`. |
 
 **Asking and interrupting**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.signal`](#stopping-on-interrupt-jupyter-signal) | An `AbortSignal` that an interrupt aborts, so a waiting cell can stop. Not in Deno. |
+| [`jupyter.signal`](#stopping-on-interrupt-jupyter-signal) | An `AbortSignal` that an interrupt aborts, so a waiting cell can stop. cdp-kernel addition, not in `deno jupyter`. |
 | [`prompt()`, `confirm()`](#asking-for-input-prompt-and-confirm) | Globals, not members: ask for a line of input or a yes/no answer, and wait for it. |
-| `jupyter.comm`, `jupyter.widget` | Comms, and interactive [anywidget](https://anywidget.dev) widgets: see [Widgets and comms](widgets.md) and the [widget model](widgets-reference.md#widget-model). Not in Deno. |
+| `jupyter.comm`, `jupyter.widget` | Comms, and interactive [anywidget](https://anywidget.dev) widgets: see [Widgets and comms](widgets.md) and the [widget model](widgets-reference.md#widget-model). cdp-kernel addition, not in `deno jupyter`. |
 
 **Notebooks as programs**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.params`, `jupyter.result(name, value)`](#parameters-and-named-results) | A run's parameters, and values published by name for whoever ran the notebook. Not in Deno. |
-| [`jupyter.host(options?)`](#other-notebooks-jupyter-host) | Read, search and run other notebooks through the Ganymede server running this kernel. Not in Deno. |
+| [`jupyter.params`, `jupyter.result(name, value)`](#parameters-and-named-results) | A run's parameters, and values published by name for whoever ran the notebook. cdp-kernel addition, not in `deno jupyter`. |
+| [`jupyter.host(options?)`](#other-notebooks-jupyter-host) | Read, search and run other notebooks through the Ganymede server running this kernel. cdp-kernel addition, not in `deno jupyter`. |
 
 **The kernel**
 
 | Member | What it does |
 | --- | --- |
-| [`jupyter.version`, `jupyter.runtime`](#version-and-runtime) | The cdp-kernel version running the cell, and the runtime's name and version. Not in Deno. |
+| [`jupyter.version`, `jupyter.runtime`](#version-and-runtime) | The cdp-kernel version running the cell, and the runtime's name and version. cdp-kernel addition, not in `deno jupyter`. |
 
 The [`jupyter` reference](jupyter-reference.md) lists every member's
 arguments and return value.
@@ -781,7 +781,7 @@ accept it as is: `fetch(url, { signal: jupyter.signal })`,
 
 ## Notebooks as programs
 
-A notebook run with parameters, publishing results by name, and reading or running other notebooks. Not in Deno.
+A notebook run with parameters, publishing results by name, and reading or running other notebooks. These are cdp-kernel additions, not in `deno jupyter`.
 
 ### Parameters and named results
 
