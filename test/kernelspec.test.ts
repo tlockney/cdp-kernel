@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
@@ -118,6 +118,21 @@ test("--help prints the usage; an unknown option says which, without a stack tra
   assert.match(r.stderr, /^cdp-kernel: Unknown option '--bogus'\nusage: cdp-kernel/);
   assert.doesNotMatch(r.stderr, /\n\s+at /);
   assert.ok(!existsSync(join(dir, "kernels")), "nothing was installed");
+});
+
+test("install --preload records each module; a file path as an absolute file URL (#569)", (t) => {
+  const dir = dataDir(t);
+  const r = cli(dir, "install", "--runtime", "deno", "--preload", "./device.mjs", "--preload", "jsr:@scope/device");
+  assert.equal(r.status, 0, r.stderr);
+  const argv: string[] = JSON.parse(readFileSync(join(dir, "kernels", "cdp-deno", "kernel.json"), "utf8")).argv;
+  const at = argv.indexOf("kernel");
+  assert.deepEqual(argv.slice(at).filter((_, i, a) => a[i - 1] === "--preload"), [pathToFileURL(resolve("device.mjs")).href, "jsr:@scope/device"]);
+
+  for (const runtime of ["bun", "workerd"]) {
+    const refused = cli(dir, "install", "--runtime", runtime, "--preload", "./device.mjs");
+    assert.equal(refused.status, 2, runtime);
+    assert.match(refused.stderr, /--preload works on the node and deno runtimes/);
+  }
 });
 
 test("install --pin keeps the exact node; a checkout isn't copied", (t) => {

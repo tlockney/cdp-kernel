@@ -420,6 +420,8 @@ export class Target implements KernelTarget {
       executable?: string;
       denoCompat?: boolean;
       denoConfig?: string;
+      /** Modules the target imports before the first cell (#569). */
+      preload?: readonly string[];
       startTimeoutMs?: number;
     } = {},
   ): Promise<Target> {
@@ -449,7 +451,11 @@ export class Target implements KernelTarget {
     // pipes and inspector sockets would keep this process alive (#52).
     const sessions: CdpSession[] = [];
     try {
-      return await withStartTimeout(Target.#start(runtime, events, cmd, child, startedAt, sessions), cmd, options.startTimeoutMs);
+      return await withStartTimeout(
+        Target.#start(runtime, events, cmd, child, startedAt, sessions, options.preload ?? []),
+        cmd,
+        options.startTimeoutMs,
+      );
     } catch (error) {
       for (const session of sessions) session.close();
       child.kill();
@@ -464,6 +470,7 @@ export class Target implements KernelTarget {
     child: ChildProcessWithoutNullStreams,
     startedAt: number,
     sessions: CdpSession[],
+    preload: readonly string[],
   ): Promise<Target> {
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -557,6 +564,18 @@ export class Target implements KernelTarget {
       `JSON.stringify(typeof Deno !== "undefined" ? { runtime: Deno.version.deno, engine: "V8 " + Deno.version.v8 } : { runtime: process.versions.node, engine: "V8 " + process.versions.v8 })`,
     );
     Object.assign(target.versions, JSON.parse(String(versions.result.value)));
+    // Preload modules (#569) run once attached, so what they display or send
+    // reaches the kernel, and before the baseline, so the globals they add
+    // count as the runtime's, as on the browser target (#559). Failures are
+    // reported on stderr by the bootstrap; the start timeout bounds the wait.
+    if (preload.length > 0) {
+      await shell.send("Runtime.evaluate", {
+        expression: `${SHIM}.hold(${SHIM}.preload(${JSON.stringify(preload)}))`,
+        contextId,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+    }
     // The runtime's own enumerable globals, before any cell: the debugger's
     // variable views show only what cells added (#18).
     const globals = asEvaluateResult(

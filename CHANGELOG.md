@@ -6,6 +6,12 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `cdp-kernel install --preload MODULE` (Node and Deno): the kernel
+  imports the module before the first cell, each time its runtime starts,
+  and calls its default export with `{ jupyter }`, as the browser target's
+  `preload` does. A kernelspec can use it to install a global, such as a
+  lazy `device`, for every notebook
+  ([#569](https://github.com/tlockney/cdp-kernel/issues/569)).
 - The `jupyter` namespace page now labels cdp-kernel's own members as
   "cdp-kernel addition, not in `deno jupyter`" instead of "Not in Deno",
   which read as a Deno runtime limit

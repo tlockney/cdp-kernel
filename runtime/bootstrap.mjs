@@ -208,6 +208,23 @@ let explainError = (text) => text;
 globalThis.__cdpk = {
   // The host calls this once it reads message records (Node and Deno).
   attach: () => void (attached = true),
+  // Kernelspec preload modules (#569), as the browser target's (#384): the
+  // host calls this after attach, so their output and comms reach it.
+  // Each is imported in order, and a default export that is a function is
+  // called with `{ jupyter }`. One that fails is reported on stderr and the
+  // kernel runs without it.
+  async preload(specifiers) {
+    // Dispatched by the inspector, like a cell: yield first (#237).
+    await yieldTask();
+    for (const specifier of specifiers) {
+      try {
+        const mod = await globalThis.__cdpk.import(specifier);
+        if (typeof mod.default === "function") await mod.default({ jupyter: jupyter.namespace });
+      } catch (err) {
+        reportUncaught(`Preloading ${specifier} failed`, err);
+      }
+    }
+  },
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,
   // Node: the resolve hook re-parents these imports. Deno would resolve

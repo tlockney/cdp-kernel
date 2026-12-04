@@ -103,7 +103,7 @@ Windows build).
 ## Install options
 
 ```sh
-cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [--no-language-service] [--pin] [--name NAME] [--display NAME]
+cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
 ```
 
 - `--runtime` is `node` (the default), `deno`, `bun`, `workerd` or `celld`.
@@ -123,6 +123,29 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
   [Inspection and completion](notebooks.md#inspection-completion-and-history).
   The package doesn't include TypeScript; see
   [TypeScript for typed completion](#typescript-for-typed-completion).
+- `--preload` (Node and Deno only) names a module the kernel imports each
+  time its runtime starts (so again after a restart), before the first
+  cell. Repeat it for several modules; they run in order. A file path is
+  recorded as an absolute file URL, so it doesn't depend on the notebook's
+  directory; `npm:`, `jsr:` and `https:` specifiers and package names are
+  kept as given. A module whose default export is a function has it called
+  with `{ jupyter }`, as a browser page's `preload` does (see
+  [Host features](integration-browser.md#host-features)). A module that
+  fails is reported on the kernel's stderr, outside any cell, and the
+  kernel runs without it. For example, a preload can install a global that
+  a kernelspec's notebooks share, built only when a cell first reads it:
+
+  ```js
+  // device.mjs: cdp-kernel install --runtime deno --preload ./device.mjs
+  import { connectDevice } from "jsr:@scope/device";
+  export default function ({ jupyter }) {
+    let device;
+    Object.defineProperty(globalThis, "device", {
+      configurable: true,
+      get: () => (device ??= connectDevice(jupyter.comm)),
+    });
+  }
+  ```
 - `--pin` makes the kernelspec run the exact `node` (or `deno`) that ran
   `install`, not a version manager's shim. See
   [What the kernelspec points at](#what-the-kernelspec-points-at).
