@@ -18,7 +18,7 @@
 // keeps the exact binary); see src/stable-install.ts.
 
 import process from "node:process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -54,12 +54,21 @@ function isKernelName(name: string): boolean {
 }
 
 /**
- * A --preload module as the kernelspec records it: a file path becomes an
- * absolute file URL, so it doesn't depend on the notebook's directory; a URL
- * or specifier (npm:, jsr:, https:, a package name) is kept as given.
+ * A --preload module as the kernelspec records it: a file path, or the name
+ * of a file that exists here, becomes an absolute file URL, so it doesn't
+ * depend on the notebook's directory; a URL or specifier (npm:, jsr:,
+ * https:, a package name) is kept as given.
  */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function preloadSpecifier(module: string): string {
-  if (/^\.{0,2}\//.test(module) || isAbsolute(module)) return pathToFileURL(resolve(module)).href;
+  if (/^\.{0,2}[\\/]/.test(module) || isAbsolute(module) || isFile(module)) return pathToFileURL(resolve(module)).href;
   return module;
 }
 

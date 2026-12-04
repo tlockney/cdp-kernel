@@ -125,14 +125,17 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
   [TypeScript for typed completion](#typescript-for-typed-completion).
 - `--preload` (Node and Deno only) names a module the kernel imports each
   time its runtime starts (so again after a restart), before the first
-  cell. Repeat it for several modules; they run in order. A file path is
-  recorded as an absolute file URL, so it doesn't depend on the notebook's
-  directory; `npm:`, `jsr:` and `https:` specifiers and package names are
-  kept as given. A module whose default export is a function has it called
+  cell. Repeat it for several modules; they run in order. A file path, or
+  the name of a file in the current directory, is recorded as an absolute
+  file URL, so it doesn't depend on the notebook's directory; `npm:`,
+  `jsr:` and `https:` specifiers and package names are kept as given. A module whose default export is a function has it called
   with `{ jupyter }`, as a browser page's `preload` does (see
   [Host features](integration-browser.md#host-features)). A module that
   fails is reported on the kernel's stderr, outside any cell, and the
-  kernel runs without it. For example, a preload can install a global that
+  kernel runs without it. The kernel waits up to 10 seconds for each
+  module, then reports it and starts without waiting further, so a default
+  export shouldn't wait on the frontend, which can't answer before the
+  kernel starts: the first cell waits for it, up to that limit. For example, a preload can install a global that
   a kernelspec's notebooks share, built only when a cell first reads it:
 
   ```js

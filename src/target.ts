@@ -422,6 +422,8 @@ export class Target implements KernelTarget {
       denoConfig?: string;
       /** Modules the target imports before the first cell (#569). */
       preload?: readonly string[];
+      /** How long the start waits for each preload module (#569); 10 s by default. */
+      preloadTimeoutMs?: number;
       startTimeoutMs?: number;
     } = {},
   ): Promise<Target> {
@@ -452,7 +454,7 @@ export class Target implements KernelTarget {
     const sessions: CdpSession[] = [];
     try {
       return await withStartTimeout(
-        Target.#start(runtime, events, cmd, child, startedAt, sessions, options.preload ?? []),
+        Target.#start(runtime, events, cmd, child, startedAt, sessions, options.preload ?? [], options.preloadTimeoutMs ?? 10_000),
         cmd,
         options.startTimeoutMs,
       );
@@ -471,6 +473,7 @@ export class Target implements KernelTarget {
     startedAt: number,
     sessions: CdpSession[],
     preload: readonly string[],
+    preloadTimeoutMs: number,
   ): Promise<Target> {
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
@@ -567,10 +570,11 @@ export class Target implements KernelTarget {
     // Preload modules (#569) run once attached, so what they display or send
     // reaches the kernel, and before the baseline, so the globals they add
     // count as the runtime's, as on the browser target (#559). Failures are
-    // reported on stderr by the bootstrap; the start timeout bounds the wait.
+    // reported on stderr by the bootstrap, and so is a module still running
+    // after preloadTimeoutMs, which the start stops waiting for.
     if (preload.length > 0) {
       await shell.send("Runtime.evaluate", {
-        expression: `${SHIM}.hold(${SHIM}.preload(${JSON.stringify(preload)}))`,
+        expression: `${SHIM}.hold(${SHIM}.preload(${JSON.stringify(preload)}, ${preloadTimeoutMs}))`,
         contextId,
         awaitPromise: true,
         returnByValue: true,

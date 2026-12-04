@@ -37,12 +37,15 @@ export default function ({ jupyter }) {
 }
 `;
 const BROKEN = `throw new Error("broken preload");`;
+// Waits on something that never comes, as a default export waiting on the
+// frontend would; the start reports it and goes on.
+const HANGING = `export default () => new Promise(() => {});`;
 const SECOND = `globalThis.preloadOrder = [...(globalThis.preloadOrder ?? []), "second"];`;
 
 function modules(t: TestContext): string[] {
   const dir = mkdtempSync(join(tmpdir(), "cdpk-preload-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return [["first.mjs", FIRST], ["broken.mjs", BROKEN], ["second.mjs", SECOND]].map(([name, source]) => {
+  return [["first.mjs", FIRST], ["broken.mjs", BROKEN], ["hanging.mjs", HANGING], ["second.mjs", SECOND]].map(([name, source]) => {
     writeFileSync(join(dir, name), source);
     return pathToFileURL(join(dir, name)).href;
   });
@@ -54,7 +57,7 @@ async function check(t: TestContext, runtime: CdpRuntime) {
     stream: (name, text) => void (name === "stderr" && (stderr += text)),
     message: () => {},
     exit: () => {},
-  }, { preload: modules(t) });
+  }, { preload: modules(t), preloadTimeoutMs: 500 });
   t.after(() => target.kill());
   const run = async (code: string) => {
     const res = await target.evaluate(target.transform(code, {}));
@@ -62,14 +65,20 @@ async function check(t: TestContext, runtime: CdpRuntime) {
     return JSON.parse(String(res.result.value ?? "null"));
   };
   // Every module ran once, in order, before the first cell; the broken one
-  // was skipped.
+  // was skipped, and the start stopped waiting for the hanging one.
   assert.deepEqual(await run(`JSON.stringify(globalThis.preloadOrder)`), ["first", "second"]);
   assert.deepEqual(await run(`JSON.stringify(globalThis.preloadSaw)`), { argIsGlobal: true, hasDisplay: true, hasComm: true });
   await run(`"0"`);
   assert.deepEqual(await run(`JSON.stringify(globalThis.preloadOrder)`), ["first", "second"]);
   // The global it installed is built only when a cell reads it.
   assert.deepEqual(await run(`JSON.stringify(lazy)`), { made: 1 });
+  // What preloads add counts as the runtime's, as on the browser target
+  // (#559): the debugger's variable views leave it out. A cell's doesn't.
+  await run(`globalThis.cellGlobal = 1`);
+  assert.ok(target.debug.baselineGlobals.has("preloadSaw"));
+  assert.ok(!target.debug.baselineGlobals.has("cellGlobal"));
   await target.flush();
+  assert.match(stderr, /Preloading file:\S*hanging\.mjs hasn't finished after 500 ms/);
   assert.match(stderr, /Preloading file:\S*broken\.mjs failed/);
   assert.match(stderr, /broken preload/);
 }

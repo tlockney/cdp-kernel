@@ -5,13 +5,18 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
 function cli(dataDir: string, ...args: string[]) {
+  return cliIn(undefined, dataDir, ...args);
+}
+
+function cliIn(cwd: string | undefined, dataDir: string, ...args: string[]) {
   const r = spawnSync(process.execPath, [MAIN, ...args], {
+    cwd,
     encoding: "utf8",
     env: { ...process.env, JUPYTER_DATA_DIR: dataDir },
   });
@@ -122,11 +127,22 @@ test("--help prints the usage; an unknown option says which, without a stack tra
 
 test("install --preload records each module; a file path as an absolute file URL (#569)", (t) => {
   const dir = dataDir(t);
-  const r = cli(dir, "install", "--runtime", "deno", "--preload", "./device.mjs", "--preload", "jsr:@scope/device");
+  const cwd = join(dir, "notebooks");
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, "here.mjs"), "");
+  mkdirSync(join(cwd, "lodash"));
+  const r = cliIn(cwd, dir, "install", "--runtime", "deno", "--preload", "./device.mjs", "--preload", "here.mjs", "--preload", "jsr:@scope/device", "--preload", "lodash");
   assert.equal(r.status, 0, r.stderr);
   const argv: string[] = JSON.parse(readFileSync(join(dir, "kernels", "cdp-deno", "kernel.json"), "utf8")).argv;
   const at = argv.indexOf("kernel");
-  assert.deepEqual(argv.slice(at).filter((_, i, a) => a[i - 1] === "--preload"), [pathToFileURL(resolve("device.mjs")).href, "jsr:@scope/device"]);
+  // A path, or the name of a file that exists, becomes a file URL; a
+  // specifier, or a name that is only a directory here, is kept.
+  assert.deepEqual(argv.slice(at).filter((_, i, a) => a[i - 1] === "--preload"), [
+    pathToFileURL(join(cwd, "device.mjs")).href,
+    pathToFileURL(join(cwd, "here.mjs")).href,
+    "jsr:@scope/device",
+    "lodash",
+  ]);
 
   for (const runtime of ["bun", "workerd"]) {
     const refused = cli(dir, "install", "--runtime", runtime, "--preload", "./device.mjs");

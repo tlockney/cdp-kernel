@@ -211,20 +211,34 @@ globalThis.__cdpk = {
   // Kernelspec preload modules (#569), as the browser target's (#384): the
   // host calls this after attach, so their output and comms reach it.
   // Each is imported in order, and a default export that is a function is
-  // called with `{ jupyter }`. One that fails is reported on stderr and the
-  // kernel runs without it.
-  async preload(specifiers) {
+  // called with `{ jupyter }`. One that fails, or hasn't settled within
+  // `timeoutMs` (it may wait on the frontend, which can't answer before the
+  // kernel serves), is reported on stderr and the kernel goes on without
+  // waiting for it.
+  async preload(specifiers, timeoutMs) {
     // Dispatched by the inspector, like a cell: yield first (#237).
     await yieldTask();
     for (const specifier of specifiers) {
-      try {
+      let timer;
+      const late = new Promise((resolve) => (timer = setTimeout(() => resolve(true), timeoutMs)));
+      const run = (async () => {
         const mod = await globalThis.__cdpk.import(specifier);
         if (typeof mod.default === "function") await mod.default({ jupyter: jupyter.namespace });
+        return false;
+      })();
+      try {
+        if (await Promise.race([run, late])) {
+          writeErr(`Preloading ${specifier} hasn't finished after ${timeoutMs} ms; the kernel starts without waiting for it\n`);
+          run.catch((err) => reportUncaught(`Preloading ${specifier} failed`, err));
+        }
       } catch (err) {
         reportUncaught(`Preloading ${specifier} failed`, err);
+      } finally {
+        clearTimeout(timer);
       }
     }
   },
+
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,
   // Node: the resolve hook re-parents these imports. Deno would resolve
