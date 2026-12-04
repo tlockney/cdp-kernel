@@ -127,8 +127,10 @@ test("--help prints the usage; an unknown option says which, without a stack tra
 
 test("install --preload records each module; a file path as an absolute file URL (#569)", (t) => {
   const dir = dataDir(t);
-  const cwd = join(dir, "notebooks");
-  mkdirSync(cwd);
+  // Real path: macOS's temp directory is under a /var link, and the child
+  // sees its cwd as /private/var.
+  mkdirSync(join(dir, "notebooks"));
+  const cwd = realpathSync(join(dir, "notebooks"));
   writeFileSync(join(cwd, "here.mjs"), "");
   mkdirSync(join(cwd, "lodash"));
   const r = cliIn(cwd, dir, "install", "--runtime", "deno", "--preload", "./device.mjs", "--preload", "here.mjs", "--preload", "jsr:@scope/device", "--preload", "lodash");
