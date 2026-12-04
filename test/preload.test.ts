@@ -40,12 +40,14 @@ const BROKEN = `throw new Error("broken preload");`;
 // Waits on something that never comes, as a default export waiting on the
 // frontend would; the start reports it and goes on.
 const HANGING = `export default () => new Promise(() => {});`;
+// After the hanging one: never runs, as the modules run in order.
+const AFTER = `globalThis.preloadOrder = [...(globalThis.preloadOrder ?? []), "after"];`;
 const SECOND = `globalThis.preloadOrder = [...(globalThis.preloadOrder ?? []), "second"];`;
 
 function modules(t: TestContext): string[] {
   const dir = mkdtempSync(join(tmpdir(), "cdpk-preload-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return [["first.mjs", FIRST], ["broken.mjs", BROKEN], ["hanging.mjs", HANGING], ["second.mjs", SECOND]].map(([name, source]) => {
+  return [["first.mjs", FIRST], ["broken.mjs", BROKEN], ["second.mjs", SECOND], ["hanging.mjs", HANGING], ["after.mjs", AFTER]].map(([name, source]) => {
     writeFileSync(join(dir, name), source);
     return pathToFileURL(join(dir, name)).href;
   });
@@ -78,7 +80,7 @@ async function check(t: TestContext, runtime: CdpRuntime) {
   assert.ok(target.debug.baselineGlobals.has("preloadSaw"));
   assert.ok(!target.debug.baselineGlobals.has("cellGlobal"));
   await target.flush();
-  assert.match(stderr, /Preloading file:\S*hanging\.mjs hasn't finished after 500 ms/);
+  assert.match(stderr, /Preloading file:\S*hanging\.mjs hasn't finished after 500 ms; the kernel starts without waiting/);
   assert.match(stderr, /Preloading file:\S*broken\.mjs failed/);
   assert.match(stderr, /broken preload/);
 }

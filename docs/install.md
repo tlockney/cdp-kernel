@@ -128,15 +128,19 @@ cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [
   cell. Repeat it for several modules; they run in order. A file path, or
   the name of a file in the current directory, is recorded as an absolute
   file URL, so it doesn't depend on the notebook's directory; `npm:`,
-  `jsr:` and `https:` specifiers and package names are kept as given. A module whose default export is a function has it called
-  with `{ jupyter }`, as a browser page's `preload` does (see
+  `jsr:` and `https:` specifiers and package names are kept as given. A
+  module whose default export is a function has it called with
+  `{ jupyter }`, as a browser page's `preload` does (see
   [Host features](integration-browser.md#host-features)). A module that
   fails is reported on the kernel's stderr, outside any cell, and the
-  kernel runs without it. The kernel waits up to 10 seconds for each
-  module, then reports it and starts without waiting further, so a default
-  export shouldn't wait on the frontend, which can't answer before the
-  kernel starts: the first cell waits for it, up to that limit. For example, a preload can install a global that
-  a kernelspec's notebooks share, built only when a cell first reads it:
+  kernel runs without it. The kernel waits up to 10 seconds for all of
+  them together, then reports the one still running and starts; that one
+  and any after it finish while cells run, so their globals show up in
+  the debugger's variables and their output in whatever cell is running.
+  So a default export shouldn't wait on the frontend, which can't answer
+  before the kernel starts. For example, a preload can install a global
+  that a kernelspec's notebooks share, built only when a cell first reads
+  it:
 
   ```js
   // device.mjs: cdp-kernel install --runtime deno --preload ./device.mjs

@@ -422,7 +422,7 @@ export class Target implements KernelTarget {
       denoConfig?: string;
       /** Modules the target imports before the first cell (#569). */
       preload?: readonly string[];
-      /** How long the start waits for each preload module (#569); 10 s by default. */
+      /** How long the start waits for all preload modules together (#569); 10 s by default. */
       preloadTimeoutMs?: number;
       startTimeoutMs?: number;
     } = {},
@@ -571,7 +571,8 @@ export class Target implements KernelTarget {
     // reaches the kernel, and before the baseline, so the globals they add
     // count as the runtime's, as on the browser target (#559). Failures are
     // reported on stderr by the bootstrap, and so is a module still running
-    // after preloadTimeoutMs, which the start stops waiting for.
+    // after preloadTimeoutMs, one budget for all of them, which the start
+    // stops waiting for (well inside the start timeout).
     if (preload.length > 0) {
       await shell.send("Runtime.evaluate", {
         expression: `${SHIM}.hold(${SHIM}.preload(${JSON.stringify(preload)}, ${preloadTimeoutMs}))`,

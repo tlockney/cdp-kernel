@@ -12,10 +12,11 @@
 // typed completion (src/language-service.ts), which costs about 150 MB
 // while in use. --preload (Node and Deno, #569) names a module the target
 // imports before the first cell, as the browser target's preload option
-// does; install writes a relative path as an absolute file URL. install writes a kernelspec that survives Node upgrades
-// (#508): it runs a copy of an npm-installed package kept in the Jupyter data
-// directory, and names the version manager's shim for node or deno (--pin
-// keeps the exact binary); see src/stable-install.ts.
+// does; install writes a file path as an absolute file URL. install writes
+// a kernelspec that survives Node upgrades (#508): it runs a copy of an
+// npm-installed package kept in the Jupyter data directory, and names the
+// version manager's shim for node or deno (--pin keeps the exact binary);
+// see src/stable-install.ts.
 
 import process from "node:process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -53,12 +54,6 @@ function isKernelName(name: string): boolean {
   return KERNEL_NAME.test(name) && name !== "." && name !== "..";
 }
 
-/**
- * A --preload module as the kernelspec records it: a file path, or the name
- * of a file that exists here, becomes an absolute file URL, so it doesn't
- * depend on the notebook's directory; a URL or specifier (npm:, jsr:,
- * https:, a package name) is kept as given.
- */
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
@@ -67,6 +62,12 @@ function isFile(path: string): boolean {
   }
 }
 
+/**
+ * A --preload module as the kernelspec records it: a file path, or the name
+ * of a file that exists here, becomes an absolute file URL, so it doesn't
+ * depend on the notebook's directory; a URL or specifier (npm:, jsr:,
+ * https:, a package name) is kept as given.
+ */
 function preloadSpecifier(module: string): string {
   if (/^\.{0,2}[\\/]/.test(module) || isAbsolute(module) || isFile(module)) return pathToFileURL(resolve(module)).href;
   return module;

@@ -211,33 +211,38 @@ globalThis.__cdpk = {
   // Kernelspec preload modules (#569), as the browser target's (#384): the
   // host calls this after attach, so their output and comms reach it.
   // Each is imported in order, and a default export that is a function is
-  // called with `{ jupyter }`. One that fails, or hasn't settled within
-  // `timeoutMs` (it may wait on the frontend, which can't answer before the
-  // kernel serves), is reported on stderr and the kernel goes on without
-  // waiting for it.
+  // called with `{ jupyter }`. One that fails is reported on stderr and
+  // skipped. All of them share one `timeoutMs`: past it (a module may wait
+  // on the frontend, which can't answer before the kernel serves), the one
+  // running is reported, the start goes on, and the rest still run, in
+  // order, afterwards.
   async preload(specifiers, timeoutMs) {
     // Dispatched by the inspector, like a cell: yield first (#237).
     await yieldTask();
-    for (const specifier of specifiers) {
-      let timer;
-      const late = new Promise((resolve) => (timer = setTimeout(() => resolve(true), timeoutMs)));
-      const run = (async () => {
-        const mod = await globalThis.__cdpk.import(specifier);
-        if (typeof mod.default === "function") await mod.default({ jupyter: jupyter.namespace });
-        return false;
-      })();
-      try {
-        if (await Promise.race([run, late])) {
-          writeErr(`Preloading ${specifier} hasn't finished after ${timeoutMs} ms; the kernel starts without waiting for it\n`);
-          run.catch((err) => reportUncaught(`Preloading ${specifier} failed`, err));
+    let current = null;
+    const all = (async () => {
+      for (const specifier of specifiers) {
+        current = specifier;
+        try {
+          const mod = await globalThis.__cdpk.import(specifier);
+          if (typeof mod.default === "function") await mod.default({ jupyter: jupyter.namespace });
+        } catch (err) {
+          reportUncaught(`Preloading ${specifier} failed`, err);
         }
-      } catch (err) {
-        reportUncaught(`Preloading ${specifier} failed`, err);
-      } finally {
-        clearTimeout(timer);
       }
+      return false;
+    })();
+    let timer;
+    const late = new Promise((resolve) => (timer = setTimeout(() => resolve(true), timeoutMs)));
+    try {
+      if (await Promise.race([all, late])) {
+        writeErr(`Preloading ${current} hasn't finished after ${timeoutMs} ms; the kernel starts without waiting for the preloads left\n`);
+      }
+    } finally {
+      clearTimeout(timer);
     }
   },
+
 
   // Cell code awaits this first; see PRELUDE in src/transform.ts.
   tick: yieldTask,
