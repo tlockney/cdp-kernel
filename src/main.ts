@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // cdp-kernel CLI.
-//   cdp-kernel install [--runtime node|deno|bun|workerd|celld] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--pin] [--name NAME] [--display NAME]
-//   cdp-kernel kernel --runtime node|deno|bun|workerd|celld [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] --conn CONNECTION_FILE
+//   cdp-kernel install [--runtime node|deno|bun|workerd|celld] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
+//   cdp-kernel kernel --runtime node|deno|bun|workerd|celld [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... --conn CONNECTION_FILE
 //   cdp-kernel list
 //   cdp-kernel uninstall [NAME...] [--name NAME] [--all]
 //   cdp-kernel version
@@ -10,14 +10,18 @@
 // `deno jupyter`; see runtime/deno-compat.mjs. --type-strip picks what
 // removes cells' types (src/transform.ts). --no-language-service turns off
 // typed completion (src/language-service.ts), which costs about 150 MB
-// while in use. install writes a kernelspec that survives Node upgrades
-// (#508): it runs a copy of an npm-installed package kept in the Jupyter data
-// directory, and names the version manager's shim for node or deno (--pin
-// keeps the exact binary); see src/stable-install.ts.
+// while in use. --preload (Node and Deno, #569) names a module the target
+// imports before the first cell, as the browser target's preload option
+// does; install writes a file path as an absolute file URL. install writes
+// a kernelspec that survives Node upgrades (#508): it runs a copy of an
+// npm-installed package kept in the Jupyter data directory, and names the
+// version manager's shim for node or deno (--pin keeps the exact binary);
+// see src/stable-install.ts.
 
 import process from "node:process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Kernel, parseConnectionInfo } from "./kernel.ts";
 import type { RuntimeName } from "./target.ts";
@@ -50,11 +54,31 @@ function isKernelName(name: string): boolean {
   return KERNEL_NAME.test(name) && name !== "." && name !== "..";
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A --preload module as the kernelspec records it: a file path, or the name
+ * of a file that exists here, becomes an absolute file URL, so it doesn't
+ * depend on the notebook's directory; a URL or specifier (npm:, jsr:,
+ * https:, a package name) is kept as given.
+ */
+function preloadSpecifier(module: string): string {
+  if (/^\.{0,2}[\\/]/.test(module) || isAbsolute(module) || isFile(module)) return pathToFileURL(resolve(module)).href;
+  return module;
+}
+
 function install(
   runtime: RuntimeName,
   denoCompat: boolean,
   typeStrip: TypeStripperName,
   languageService: boolean,
+  preload: string[],
   name: string,
   display: string,
   pin: boolean,
@@ -77,6 +101,7 @@ function install(
       ...(denoCompat ? ["--deno-compat"] : []),
       ...(typeStrip !== "esbuild" ? ["--type-strip", typeStrip] : []),
       ...(languageService ? [] : ["--no-language-service"]),
+      ...preload.flatMap((module) => ["--preload", preloadSpecifier(module)]),
       "--conn",
       "{connection_file}",
     ]),
@@ -203,7 +228,7 @@ function uninstall(names: string[], all: boolean): void {
 }
 
 const USAGE =
-  "usage: cdp-kernel install [--runtime node|deno|bun|workerd|celld] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd|celld --conn FILE | version";
+  "usage: cdp-kernel install [--runtime node|deno|bun|workerd|celld] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd|celld --conn FILE | version";
 
 /** The command line, or exit 2 with the usage when it doesn't parse (an unknown option, a missing value). */
 function parseCommandLine() {
@@ -219,6 +244,7 @@ function parseCommandLine() {
         "deno-compat": { type: "boolean", default: false },
         "type-strip": { type: "string", default: "esbuild" },
         "no-language-service": { type: "boolean", default: false },
+        preload: { type: "string", multiple: true, default: [] },
         pin: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -250,6 +276,14 @@ if (!isTypeStripperName(typeStrip)) {
 
 const languageService = values["no-language-service"] !== true;
 
+// Node and Deno load preload modules (#569); the browser target takes them
+// from the page (startBrowserKernel's preload).
+const preload = values.preload ?? [];
+if (preload.length > 0 && runtime !== "node" && runtime !== "deno") {
+  console.error(`--preload works on the node and deno runtimes, not ${runtime}`);
+  process.exit(2);
+}
+
 // Deno targets have the real namespace; the shim is for Node.
 const denoCompat = values["deno-compat"] === true && runtime === "node";
 
@@ -261,6 +295,7 @@ switch (positionals[0]) {
       denoCompat,
       typeStrip,
       languageService,
+      preload,
       values.name ?? `cdp-${runtime}${suffix}`,
       values.display ?? `TypeScript (cdp-kernel, ${runtime}${denoCompat ? ", Deno compat" : ""})`,
       values.pin === true,
@@ -272,7 +307,7 @@ switch (positionals[0]) {
       console.error("kernel: --conn CONNECTION_FILE is required");
       process.exit(2);
     }
-    const kernel = new Kernel(parseConnectionInfo(readFileSync(values.conn, "utf8")), runtime, { denoCompat, typeStrip, languageService });
+    const kernel = new Kernel(parseConnectionInfo(readFileSync(values.conn, "utf8")), runtime, { denoCompat, typeStrip, languageService, preload });
     await kernel.run();
     break;
   }

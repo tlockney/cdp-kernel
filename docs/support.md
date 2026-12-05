@@ -93,7 +93,11 @@ From least to most likely to change:
 3. **The command line**: `cdp-kernel install`, `list`, `uninstall`,
    `version` and their flags. A flag may be renamed or removed. What a
    kernelspec runs (`cdp-kernel kernel …`) can change too, in which case
-   the release notes ask you to re-run `install`.
+   the release notes ask you to re-run `install`. What a kernelspec
+   passes to the kernel is part of this: its runtime, options, and the
+   modules it preloads on Node and Deno (`--preload`, see
+   [Install options](install.md#install-options)), which run once per
+   runtime start, before the first cell, with `jupyter` in scope.
 4. **The library API**: what `@tlockney/cdp-kernel` exports for embedding
    the kernel in another program (`Kernel`, `parseConnectionInfo`, the
    type-stripper and transform options), and what

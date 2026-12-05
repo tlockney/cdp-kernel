@@ -159,6 +159,8 @@ export class Kernel {
       typeStrip?: TypeStripperName | TypeStripper;
       /** Typed completion from TypeScript's language service; on by default (#273). */
       languageService?: boolean;
+      /** Modules a Node or Deno target imports before the first cell (#569). */
+      preload?: readonly string[];
     } = {},
   ) {
     const notebookDir = options.notebookDir ?? process.cwd();
@@ -199,7 +201,7 @@ export class Kernel {
         if (runtime === "bun") return BunTarget.launch(events);
         if (runtime === "workerd") return WorkerdTarget.launch(events);
         if (runtime === "celld") return launchCelld(events);
-        return Target.launch(runtime, events, { denoCompat, denoConfig: project?.configPath });
+        return Target.launch(runtime, events, { denoCompat, denoConfig: project?.configPath, preload: options.preload });
       },
       typeStrip: options.typeStrip,
       transform: project?.transform,
