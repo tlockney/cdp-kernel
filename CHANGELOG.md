@@ -6,6 +6,8 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+## 0.19.0 (2026-12-05)
+
 - `cdp-kernel install --preload MODULE` (Node and Deno): the kernel
   imports the module before the first cell, each time its runtime starts,
   and calls its default export with `{ jupyter }`, as the browser target's
