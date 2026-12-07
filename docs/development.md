@@ -59,10 +59,12 @@ the type check, unit tests and e2e suite each night against the newest
 release of Node, Deno, Bun, workerd, wrangler and celld, on Linux and
 macOS, so a runtime release that breaks the kernel shows up before a user
 finds it. Its run summary lists the versions it tested. A failed nightly
-run opens an issue, or comments on the one still open.
+run opens an issue, or comments on the one still open. A later passing
+nightly run closes that issue with a link to the run.
 
 One more cell runs Node nightly, Deno canary and Bun canary as an early
-warning; its failures don't fail the run or open an issue. Start the
+warning; its failures don't fail the run, open an issue, or keep one
+open. Start the
 workflow by hand from the Actions tab (or `gh workflow run latest.yml`)
 to check a release the day it ships.
 

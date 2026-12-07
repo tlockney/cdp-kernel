@@ -6,6 +6,10 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- The nightly latest-runtimes workflow closes its open failure issue,
+  with a link to the run, when a scheduled run passes again
+  ([#573](https://github.com/tlockney/cdp-kernel/issues/573)).
+
 ## 0.19.0 (2026-12-05)
 
 - `cdp-kernel install --preload MODULE` (Node and Deno): the kernel
