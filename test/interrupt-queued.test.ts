@@ -313,3 +313,58 @@ test("a cell sent on a subshell waits on the main queue and is aborted; a subshe
     h.stop();
   }
 });
+
+test("an interrupt during flush aborts only the cells sent before its reply: a cell sent after it runs", async () => {
+  const h = harness();
+  try {
+    h.holdFlush();
+    const first = execute(h, "first()");
+    await h.waitFor(() => h.ran.length === 1);
+    const before = execute(h, "before()");
+    await sleep(20);
+    const id = h.channels.push("control", "interrupt_request");
+    await h.channels.replyOf("interrupt_reply", id);
+    // Sent after the client received the interrupt_reply.
+    const after = execute(h, "after()");
+    await sleep(20);
+    h.releaseFlush();
+    assert.equal(await status(h, first), "ok");
+    assert.equal(await status(h, before), "aborted");
+    assert.equal(await status(h, after), "ok");
+    assert.equal(h.ran.length, 2);
+    assert.ok(h.ran[1].startsWith("after()"));
+  } finally {
+    h.releaseFlush();
+    h.stop();
+  }
+});
+
+test("an interrupt during flush leaves other queued messages to run, and aborts only execute_requests", async () => {
+  const h = harness();
+  try {
+    h.holdFlush();
+    const first = execute(h, "first()");
+    await h.waitFor(() => h.ran.length === 1);
+    await sleep(20);
+    const cell = execute(h, "queued()");
+    const info = h.channels.push("shell", "kernel_info_request");
+    const comm = h.channels.push("shell", "comm_msg", { comm_id: "c", data: {} });
+    await sleep(20);
+    const id = h.channels.push("control", "interrupt_request");
+    await h.channels.replyOf("interrupt_reply", id);
+    h.releaseFlush();
+    assert.equal(await status(h, first), "ok");
+    assert.equal(await status(h, cell), "aborted");
+    assert.equal(
+      (await h.channels.replyOf("kernel_info_reply", info)).content.status,
+      "ok",
+    );
+    // The comm_msg reached its handler (which holds until released).
+    await h.waitFor(() => h.channels.published.some((m) => m.header.msg_type === "status" && m.parentHeader.msg_id === comm));
+    h.release();
+  } finally {
+    h.releaseFlush();
+    h.release();
+    h.stop();
+  }
+});

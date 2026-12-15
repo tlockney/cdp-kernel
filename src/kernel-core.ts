@@ -267,8 +267,13 @@ export class KernelCore {
   #running = 0;
   /** A cell is running: its parent header and allow_stdin hold until it ends (#417). */
   #cellRunning = false;
-  /** An interrupt came (outside the shell queue) while the running cell was past evaluation or not interruptible (#578). */
-  #interruptedCell = false;
+  /**
+   * The execute_requests that were queued when an interrupt came (outside the
+   * shell queue) while a cell was running (#578). Those were sent before the
+   * interrupt; one that arrives later was sent after the client got the
+   * interrupt_reply, and must run.
+   */
+  #interruptedQueue = new Set<Queued>();
   /** stop_on_error (#123): the message being handled was queued behind a failed cell. */
   #aborting = false;
   /** Messages without a subshell_id, in the order they came. */
@@ -594,7 +599,7 @@ export class KernelCore {
     // nothing). Abort the queued cells here instead, so an interrupt that
     // arrives between two cells doesn't let the next one start (#578).
     // With a cell running, the Interrupted error does it, unless the
-    // interrupt finds nothing to stop (see #interruptedCell).
+    // interrupt finds nothing to stop (see #interruptedQueue).
     // Main shell queue only, as stop_on_error: that is where every
     // execute_request waits, including one sent on a subshell (#readShell).
     // A subshell's own queue holds no cells, and its other messages still
@@ -602,9 +607,12 @@ export class KernelCore {
     // messages.
     if (abortQueued && this.#cellRunning) {
       // The cell may already be past evaluation (flush, user_expressions),
-      // where the target finds nothing to interrupt. #execute aborts what
-      // is queued when the cell ends without an Interrupted error.
-      this.#interruptedCell = true;
+      // where the target finds nothing to interrupt. Remember what is queued
+      // now: #execute aborts exactly those when the cell ends without an
+      // Interrupted error.
+      for (const queued of this.#mainShell.items) {
+        if (queued.msg.header.msg_type === "execute_request") this.#interruptedQueue.add(queued);
+      }
     } else if (abortQueued) {
       for (const queued of this.#mainShell.items) {
         if (queued.msg.header.msg_type === "execute_request") queued.abort = true;
@@ -1286,7 +1294,6 @@ export class KernelCore {
     // nteract's structured traceback, sent as the error message's metadata (#322).
     let structured: JsonObject | null = null;
     this.#running++;
-    this.#interruptedCell = false;
     this.#cellRunning = true;
     try {
       const target = await this.#targetForCell();
@@ -1339,16 +1346,14 @@ export class KernelCore {
     await this.#target?.releaseResults?.();
 
     // An interrupt that no evaluation took (it came during the flush or
-    // after the cell ended its evaluation) still aborts the cells sent
-    // before it, whatever stop_on_error says; the cell's own reply stands.
-    // An Interrupted error followed stop_on_error's rules below instead.
-    const lateInterrupt = this.#interruptedCell && error?.ename !== "Interrupted";
-    this.#interruptedCell = false;
-    if (lateInterrupt) {
-      await new Promise((r) => setTimeout(r, 0));
-      for (const queued of this.#mainShell.items) {
-        if (queued.msg.header.msg_type === "execute_request") queued.abort = true;
-      }
+    // after the cell ended its evaluation) still aborts the cells that were
+    // queued when it came, whatever stop_on_error says; the cell's own reply
+    // stands. A cell sent after it isn't in the set, and runs. An
+    // Interrupted error followed stop_on_error's rules below instead.
+    const interruptedQueue = this.#interruptedQueue;
+    this.#interruptedQueue = new Set();
+    if (error?.ename !== "Interrupted") {
+      for (const queued of interruptedQueue) queued.abort = true;
     }
 
     if (error) {

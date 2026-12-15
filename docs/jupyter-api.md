@@ -716,10 +716,14 @@ isn't `false`. When no cell is running, such as while a
 [comm handler](widgets.md#comms) runs, or between two cells, the interrupt
 aborts every queued cell regardless: each is answered `aborted` and never
 runs. So does an interrupt that arrives after a cell's evaluation, while its
-output is flushed: the cell's reply stays `ok`, the cells queued behind it
-are aborted. A cell sent after the interrupt runs normally, and so does one
-queued behind a cell that `stop_on_error: false` lets run on after an
-interrupt. Other queued messages (`comm_msg`, `kernel_info_request`,
+output is flushed: the cell's reply stays `ok`, the cells queued at that
+moment are aborted. A cell sent after the client received the
+`interrupt_reply` runs normally in those cases, and so does one queued
+behind a cell that `stop_on_error: false` lets run on after an interrupt.
+The exception is an interrupt that stops the running cell (`Interrupted`):
+`stop_on_error` then aborts every cell queued up to the moment the error is
+reported, including one sent after the `interrupt_reply` but before the
+cell's `execute_reply`. Other queued messages (`comm_msg`, `kernel_info_request`,
 completions) still run. The deprecated `interrupt_request` on the shell
 channel is handled in order, so it doesn't abort cells sent after it.
 
