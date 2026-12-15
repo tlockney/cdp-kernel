@@ -710,12 +710,18 @@ available there.
 
 Cells that wait on the person running them, and stop cleanly when interrupted. For comms and interactive widgets, see [Widgets and comms](widgets.md).
 
-An interrupt also aborts the cells already queued behind the running one
-(`stop_on_error`). When no cell is running, such as while a
+An interrupt also aborts the cells already queued behind the running one,
+as `stop_on_error` does: when the cell isn't silent and its `stop_on_error`
+isn't `false`. When no cell is running, such as while a
 [comm handler](widgets.md#comms) runs, or between two cells, the interrupt
-aborts every queued cell the same way: each is answered `aborted` and never
-runs. A cell sent after the interrupt runs normally. Other queued messages
-(`comm_msg`, `kernel_info_request`, completions) still run.
+aborts every queued cell regardless: each is answered `aborted` and never
+runs. So does an interrupt that arrives after a cell's evaluation, while its
+output is flushed: the cell's reply stays `ok`, the cells queued behind it
+are aborted. A cell sent after the interrupt runs normally, and so does one
+queued behind a cell that `stop_on_error: false` lets run on after an
+interrupt. Other queued messages (`comm_msg`, `kernel_info_request`,
+completions) still run. The deprecated `interrupt_request` on the shell
+channel is handled in order, so it doesn't abort cells sent after it.
 
 > [!NOTE]
 > **Unreleased.** Available only from a build of `main` (HEAD), not in

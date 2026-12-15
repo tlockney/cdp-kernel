@@ -267,6 +267,8 @@ export class KernelCore {
   #running = 0;
   /** A cell is running: its parent header and allow_stdin hold until it ends (#417). */
   #cellRunning = false;
+  /** An interrupt came (outside the shell queue) while the running cell was past evaluation or not interruptible (#578). */
+  #interruptedCell = false;
   /** stop_on_error (#123): the message being handled was queued behind a failed cell. */
   #aborting = false;
   /** Messages without a subshell_id, in the order they came. */
@@ -581,22 +583,29 @@ export class KernelCore {
   }
 
   /**
-   * `abortQueued`: the interrupt came outside the shell queue (control
-   * channel, SIGINT), so every execute_request already waiting there was
-   * sent before it. An interrupt on shell is handled in order: what is
-   * queued behind it was sent after it, and must run.
+   * `abortQueued`: the interrupt came outside the main shell queue (control
+   * channel, SIGINT, a subshell), so every execute_request already waiting
+   * there was sent before it. An interrupt on the main shell is handled in
+   * order: what is queued behind it was sent after it, and must run.
    */
   async #interrupt(abortQueued: boolean): Promise<void> {
-    // No cell is running, so there is no Interrupted error to make
+    // With no cell running there is no Interrupted error to make
     // stop_on_error abort what waits (a comm handler may be running, or
     // nothing). Abort the queued cells here instead, so an interrupt that
     // arrives between two cells doesn't let the next one start (#578).
+    // With a cell running, the Interrupted error does it, unless the
+    // interrupt finds nothing to stop (see #interruptedCell).
     // Main shell queue only, as stop_on_error: that is where every
     // execute_request waits, including one sent on a subshell (#readShell).
     // A subshell's own queue holds no cells, and its other messages still
     // run. Only execute_request is marked; the flag means nothing to other
     // messages.
-    if (abortQueued && !this.#cellRunning) {
+    if (abortQueued && this.#cellRunning) {
+      // The cell may already be past evaluation (flush, user_expressions),
+      // where the target finds nothing to interrupt. #execute aborts what
+      // is queued when the cell ends without an Interrupted error.
+      this.#interruptedCell = true;
+    } else if (abortQueued) {
       for (const queued of this.#mainShell.items) {
         if (queued.msg.header.msg_type === "execute_request") queued.abort = true;
       }
@@ -913,7 +922,7 @@ export class KernelCore {
       case "interrupt_request":
         // Answer even if the target doesn't (#121); the interrupt goes on.
         await Promise.race([
-          this.#interrupt(channel === "control").catch((err) => this.#log(`interrupt failed: ${err}`)),
+          this.#interrupt(channel === "control" || typeof msg.header.subshell_id === "string").catch((err) => this.#log(`interrupt failed: ${err}`)),
           new Promise((r) => setTimeout(r, INTERRUPT_REPLY_WAIT_MS)),
         ]);
         this.#reply(channel, peer, msg, "interrupt_reply", { status: "ok" });
@@ -1277,6 +1286,7 @@ export class KernelCore {
     // nteract's structured traceback, sent as the error message's metadata (#322).
     let structured: JsonObject | null = null;
     this.#running++;
+    this.#interruptedCell = false;
     this.#cellRunning = true;
     try {
       const target = await this.#targetForCell();
@@ -1327,6 +1337,19 @@ export class KernelCore {
     }
     // The result and error are shown: nothing refers to them any more (#286).
     await this.#target?.releaseResults?.();
+
+    // An interrupt that no evaluation took (it came during the flush or
+    // after the cell ended its evaluation) still aborts the cells sent
+    // before it, whatever stop_on_error says; the cell's own reply stands.
+    // An Interrupted error followed stop_on_error's rules below instead.
+    const lateInterrupt = this.#interruptedCell && error?.ename !== "Interrupted";
+    this.#interruptedCell = false;
+    if (lateInterrupt) {
+      await new Promise((r) => setTimeout(r, 0));
+      for (const queued of this.#mainShell.items) {
+        if (queued.msg.header.msg_type === "execute_request") queued.abort = true;
+      }
+    }
 
     if (error) {
       if (!silent && msg.content.stop_on_error !== false) {
