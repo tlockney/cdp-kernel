@@ -6,6 +6,11 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- An `interrupt_request` that arrives while no cell is running (a comm
+  handler is running, or between two cells) now aborts the `execute_request`s
+  queued on the main shell, as an interrupted cell does with `stop_on_error`:
+  each is answered `aborted` and never runs. Cells sent after the interrupt
+  run normally ([#578](https://github.com/tlockney/cdp-kernel/issues/578)).
 - The nightly latest-runtimes workflow closes its open failure issue,
   with a link to the run, when a scheduled run passes again
   ([#573](https://github.com/tlockney/cdp-kernel/issues/573)).

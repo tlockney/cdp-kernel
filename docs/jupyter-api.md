@@ -710,6 +710,18 @@ available there.
 
 Cells that wait on the person running them, and stop cleanly when interrupted. For comms and interactive widgets, see [Widgets and comms](widgets.md).
 
+An interrupt also aborts the cells already queued behind the running one
+(`stop_on_error`). When no cell is running, such as while a
+[comm handler](widgets.md#comms) runs, or between two cells, the interrupt
+aborts every queued cell the same way: each is answered `aborted` and never
+runs. A cell sent after the interrupt runs normally. Other queued messages
+(`comm_msg`, `kernel_info_request`, completions) still run.
+
+> [!NOTE]
+> **Unreleased.** Available only from a build of `main` (HEAD), not in
+> the latest release. In 0.19.0 an interrupt with no cell running leaves
+> the queued cells to run.
+
 ### Asking for input: `prompt` and `confirm`
 
 `prompt()` and `confirm()` work as in a browser, but ask in the notebook:

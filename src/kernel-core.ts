@@ -310,7 +310,7 @@ export class KernelCore {
 
   /** What SIGINT does: interrupt the cell, or the prompt it waits on. */
   interrupt(): Promise<void> {
-    return this.#interrupt();
+    return this.#interrupt(true);
   }
 
   /** The process is exiting: a target that exits now isn't reported. */
@@ -580,7 +580,27 @@ export class KernelCore {
     }
   }
 
-  async #interrupt(): Promise<void> {
+  /**
+   * `abortQueued`: the interrupt came outside the shell queue (control
+   * channel, SIGINT), so every execute_request already waiting there was
+   * sent before it. An interrupt on shell is handled in order: what is
+   * queued behind it was sent after it, and must run.
+   */
+  async #interrupt(abortQueued: boolean): Promise<void> {
+    // No cell is running, so there is no Interrupted error to make
+    // stop_on_error abort what waits (a comm handler may be running, or
+    // nothing). Abort the queued cells here instead, so an interrupt that
+    // arrives between two cells doesn't let the next one start (#578).
+    // Main shell queue only, as stop_on_error: that is where every
+    // execute_request waits, including one sent on a subshell (#readShell).
+    // A subshell's own queue holds no cells, and its other messages still
+    // run. Only execute_request is marked; the flag means nothing to other
+    // messages.
+    if (abortQueued && !this.#cellRunning) {
+      for (const queued of this.#mainShell.items) {
+        if (queued.msg.header.msg_type === "execute_request") queued.abort = true;
+      }
+    }
     // A target blocked reading its prompt's answer can't run
     // terminateExecution, and would never answer it. Make the prompt throw
     // instead, which ends the cell (#121).
@@ -893,7 +913,7 @@ export class KernelCore {
       case "interrupt_request":
         // Answer even if the target doesn't (#121); the interrupt goes on.
         await Promise.race([
-          this.#interrupt().catch((err) => this.#log(`interrupt failed: ${err}`)),
+          this.#interrupt(channel === "control").catch((err) => this.#log(`interrupt failed: ${err}`)),
           new Promise((r) => setTimeout(r, INTERRUPT_REPLY_WAIT_MS)),
         ]);
         this.#reply(channel, peer, msg, "interrupt_reply", { status: "ok" });
