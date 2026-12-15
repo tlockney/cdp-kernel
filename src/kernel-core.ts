@@ -267,6 +267,13 @@ export class KernelCore {
   #running = 0;
   /** A cell is running: its parent header and allow_stdin hold until it ends (#417). */
   #cellRunning = false;
+  /**
+   * The execute_requests that were queued when an interrupt came (outside the
+   * shell queue) while a cell was running (#578). Those were sent before the
+   * interrupt; one that arrives later was sent after the client got the
+   * interrupt_reply, and must run.
+   */
+  #interruptedQueue = new Set<Queued>();
   /** stop_on_error (#123): the message being handled was queued behind a failed cell. */
   #aborting = false;
   /** Messages without a subshell_id, in the order they came. */
@@ -310,7 +317,7 @@ export class KernelCore {
 
   /** What SIGINT does: interrupt the cell, or the prompt it waits on. */
   interrupt(): Promise<void> {
-    return this.#interrupt();
+    return this.#interrupt(true);
   }
 
   /** The process is exiting: a target that exits now isn't reported. */
@@ -580,7 +587,37 @@ export class KernelCore {
     }
   }
 
-  async #interrupt(): Promise<void> {
+  /**
+   * `abortQueued`: the interrupt came outside the main shell queue (control
+   * channel, SIGINT, a subshell), so every execute_request already waiting
+   * there was sent before it. An interrupt on the main shell is handled in
+   * order: what is queued behind it was sent after it, and must run.
+   */
+  async #interrupt(abortQueued: boolean): Promise<void> {
+    // With no cell running there is no Interrupted error to make
+    // stop_on_error abort what waits (a comm handler may be running, or
+    // nothing). Abort the queued cells here instead, so an interrupt that
+    // arrives between two cells doesn't let the next one start (#578).
+    // With a cell running, the Interrupted error does it, unless the
+    // interrupt finds nothing to stop (see #interruptedQueue).
+    // Main shell queue only, as stop_on_error: that is where every
+    // execute_request waits, including one sent on a subshell (#readShell).
+    // A subshell's own queue holds no cells, and its other messages still
+    // run. Only execute_request is marked; the flag means nothing to other
+    // messages.
+    if (abortQueued && this.#cellRunning) {
+      // The cell may already be past evaluation (flush, user_expressions),
+      // where the target finds nothing to interrupt. Remember what is queued
+      // now: #execute aborts exactly those when the cell ends without an
+      // Interrupted error.
+      for (const queued of this.#mainShell.items) {
+        if (queued.msg.header.msg_type === "execute_request") this.#interruptedQueue.add(queued);
+      }
+    } else if (abortQueued) {
+      for (const queued of this.#mainShell.items) {
+        if (queued.msg.header.msg_type === "execute_request") queued.abort = true;
+      }
+    }
     // A target blocked reading its prompt's answer can't run
     // terminateExecution, and would never answer it. Make the prompt throw
     // instead, which ends the cell (#121).
@@ -893,7 +930,7 @@ export class KernelCore {
       case "interrupt_request":
         // Answer even if the target doesn't (#121); the interrupt goes on.
         await Promise.race([
-          this.#interrupt().catch((err) => this.#log(`interrupt failed: ${err}`)),
+          this.#interrupt(channel === "control" || typeof msg.header.subshell_id === "string").catch((err) => this.#log(`interrupt failed: ${err}`)),
           new Promise((r) => setTimeout(r, INTERRUPT_REPLY_WAIT_MS)),
         ]);
         this.#reply(channel, peer, msg, "interrupt_reply", { status: "ok" });
@@ -1307,6 +1344,17 @@ export class KernelCore {
     }
     // The result and error are shown: nothing refers to them any more (#286).
     await this.#target?.releaseResults?.();
+
+    // An interrupt that no evaluation took (it came during the flush or
+    // after the cell ended its evaluation) still aborts the cells that were
+    // queued when it came, whatever stop_on_error says; the cell's own reply
+    // stands. A cell sent after it isn't in the set, and runs. An
+    // Interrupted error followed stop_on_error's rules below instead.
+    const interruptedQueue = this.#interruptedQueue;
+    this.#interruptedQueue = new Set();
+    if (error?.ename !== "Interrupted") {
+      for (const queued of interruptedQueue) queued.abort = true;
+    }
 
     if (error) {
       if (!silent && msg.content.stop_on_error !== false) {
