@@ -144,6 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -152,21 +153,8 @@ jobs:
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       RESULT: ${{ needs.test.result }}
     steps:
-      - run: |
-          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
-            --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
-          case "$RESULT" in
-            success)
-              if [ -n "$open" ]; then
-                gh issue close "$open" --comment "The [latest runtimes run]($RUN) passed, so this is closed. A later failure opens a new issue."
-              fi
-              ;;
-            failure)
-              if [ -n "$open" ]; then
-                gh issue comment "$open" --body "Failed again: $RUN"
-              else
-                gh issue create --title "$TITLE" \
-                  --body "The [latest runtimes run]($RUN) failed. Its summary lists the runtime versions it tested."
-              fi
-              ;;
-          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The logic is in a script so test/report-latest.test.ts covers it.
+      - run: scripts/report-latest.sh
