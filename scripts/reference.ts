@@ -140,7 +140,7 @@ reference](widgets-reference.md).`,
     groups: [
       {
         title: "Showing output",
-        members: ["jupyter.display", "jupyter.md", "jupyter.html", "jupyter.svg", "jupyter.image", "jupyter.$display", "jupyter.format", "jupyter.broadcast"],
+        members: ["jupyter.display", "jupyter.md", "jupyter.html", "jupyter.svg", "jupyter.tex", "jupyter.image", "jupyter.$display", "jupyter.format", "jupyter.broadcast"],
       },
       { title: "Data", members: ["jupyter.table", "jupyter.sql", "jupyter.chart"] },
       { title: "Asking and interrupting", members: ["prompt", "confirm", "jupyter.signal", "jupyter.comm", "jupyter.widget"] },

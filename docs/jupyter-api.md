@@ -23,6 +23,7 @@ at the end.
 | --- | --- |
 | [`jupyter.display(value, options?)`](#showing-output-with-display) | Show a value now, in the middle of a cell, or update one shown earlier. |
 | [`jupyter.md`, `jupyter.html`, `jupyter.svg`](#markdown-html-and-svg) | Tagged templates that turn a string into rendered Markdown, HTML or SVG. |
+| [`` jupyter.tex`...` ``, `jupyter.tex.inline`](#math-tex) | Display math written in TeX as rendered math, with the TeX as the text version. cdp-kernel addition, not in `deno jupyter`. |
 | [`jupyter.image(pathOrBytes)`](#images) | Show a PNG or JPEG from a file or from bytes. |
 | [`jupyter.$display`](#custom-display-for-your-own-classes) | The symbol a class implements to choose how its instances appear. |
 | [`jupyter.format(value)`](#getting-a-bundle-with-format) | Compute the output for a value without showing it. |
@@ -164,6 +165,27 @@ jupyter.svg`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="130">${b
 
 This draws a labeled bar chart. Include the `xmlns` attribute: some
 frontends render SVG output as an image, which requires it.
+
+#### Math (TeX)
+
+`jupyter.tex` displays math written in TeX. It takes a template literal or
+a plain call with one string, and interpolated values are inserted as is,
+without escaping. The template's raw text is used, so write `\frac` with
+one backslash. A value with a `toTeX()` method, such as a
+[nerdamer](https://nerdamer.com) expression, is inserted as its TeX.
+`jupyter.tex.inline` takes the same two forms and wraps the TeX in `$...$`
+for math in a line of text, instead of `$$...$$`.
+
+```ts cell
+const root = String.raw`\sqrt{b^2 - 4ac}`;
+await jupyter.display(jupyter.tex`x = \frac{-b \pm ${root}}{2a}`);
+await jupyter.display(jupyter.tex.inline(String.raw`e^{i\pi} + 1 = 0`));
+```
+
+The output has two representations: `text/latex`, which JupyterLab and the
+Ganymede apps render as math, and `text/plain`, the TeX source, which
+agents and frontends without a math renderer show. `jupyter.tex` is a
+cdp-kernel addition: `deno jupyter` doesn't have it.
 
 ### Showing output with display
 
@@ -337,6 +359,34 @@ displays the same in `deno jupyter`.
 
 For type checking, see [Editor types](editor-types.md): only
 `jupyter.$display` carries the precise method type.
+
+### Display math from a symbolic library
+
+A symbolic library such as [nerdamer](https://nerdamer.com) returns
+expression objects that have a `toTeX()` method. Give their class a
+`[Symbol.for("Jupyter.display")]` method (see
+[Custom display for your own classes](#custom-display-for-your-own-classes))
+that returns the bundle from `jupyter.tex`, and an expression shows as
+math wherever it is a cell's result. The nerdamer 2.1 bundle has calculus
+built in; `nerdamer.diff` needs no extra import. This `ts` block is not run
+in the notebook, which doesn't install nerdamer:
+
+```ts
+import nerdamer from "npm:nerdamer@2.1";
+
+// The class every expression shares, found through one instance.
+const Expression = Object.getPrototypeOf(nerdamer("x"));
+Expression[Symbol.for("Jupyter.display")] = function () {
+  const tex = this.toTeX();
+  return { "text/latex": `$$${tex}$$`, "text/plain": tex };
+};
+
+nerdamer.diff("(x^2+1)^3", "x");
+```
+
+The last line shows `6 \cdot x \cdot \left(x^{2}+1\right)^{2}` as math, with
+that TeX as the text version. To show one expression with a label, use
+`` jupyter.tex`f'(x) = ${e}` `` with the expression as `e`.
 
 ### Values shown richly without any code
 

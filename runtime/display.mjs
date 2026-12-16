@@ -344,6 +344,27 @@ export function createJupyter(host) {
     };
   }
 
+  // jupyter.tex (#586): display math as text/latex, with the TeX as text/plain.
+  function texFunction(delimiter, name) {
+    return (first, ...values) => {
+      let src;
+      if (Array.isArray(first) && "raw" in first) {
+        // The raw strings, so `\frac` and `\beta` need no doubled backslash.
+        src = first.raw.reduce((acc, string, i) => {
+          const value = values[i];
+          const text = value === undefined ? "" : typeof value?.toTeX === "function" ? value.toTeX() : String(value);
+          return acc + string + text;
+        }, "");
+      } else if (typeof first === "string") {
+        src = first;
+      } else {
+        throw new TypeError(`${name} takes a template literal or a string of TeX.`);
+      }
+      src = src.trim();
+      return { [$display]: () => ({ "text/latex": delimiter + src + delimiter, "text/plain": src }) };
+    };
+  }
+
   function image(obj) {
     if (typeof obj === "string") {
       // As Deno does: a path that can't be read gets the TypeError below.
@@ -553,6 +574,7 @@ export function createJupyter(host) {
       md: taggedTemplate("text/markdown"),
       html: taggedTemplate("text/html"),
       svg: taggedTemplate("image/svg+xml"),
+      tex: Object.assign(texFunction("$$", "jupyter.tex"), { inline: texFunction("$", "jupyter.tex.inline") }),
       image,
       $display,
       comm: comms.api,
