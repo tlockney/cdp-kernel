@@ -295,9 +295,11 @@ test("tex: template, plain call, inline, toTeX values, undefined and trimming", 
   `), bundle("a + b"));
   assert.deepEqual(await format(tex(e.toTeX())), bundle("x^{2}"));
   assert.deepEqual(await format(tex("  y  ")), bundle("y"));
+  assert.deepEqual(await format(tex(e)), bundle("x^{2}"));
+  assert.deepEqual(await format(tex.inline(e)), bundle("x^{2}", "$"));
   assert.deepEqual(await format(tex.inline`a ${e}`), bundle("a x^{2}", "$"));
   assert.deepEqual(await format(tex.inline("z")), bundle("z", "$"));
-  for (const bad of [42, undefined, null, { toTeX: () => "x" }, ["a"]]) {
+  for (const bad of [42, undefined, null, { toTeX: "x" }, ["a"]]) {
     // @ts-expect-error not a string or a template
     assert.throws(() => tex(bad), { name: "TypeError", message: /jupyter\.tex/ });
     // @ts-expect-error not a string or a template

@@ -83,19 +83,19 @@ export interface Displayable {
 }
 
 /**
- * `jupyter.tex`: a tagged template or a plain call with one string of TeX.
- * `inline` takes the same two forms.
+ * `jupyter.tex`: a tagged template, or a plain call with one string of TeX
+ * or one value with a `toTeX()` method. `inline` takes the same forms.
  */
 export interface TexTemplate {
   (strings: TemplateStringsArray, ...values: unknown[]): Displayable;
-  (tex: string): Displayable;
+  (tex: string | { toTeX(): string }): Displayable;
   /**
    * The same as `jupyter.tex`, but wraps the TeX in `$...$`, for math in
    * a line of text, instead of `$$...$$`.
    */
   inline: {
     (strings: TemplateStringsArray, ...values: unknown[]): Displayable;
-    (tex: string): Displayable;
+    (tex: string | { toTeX(): string }): Displayable;
   };
 }
 
@@ -184,14 +184,16 @@ export interface JupyterNamespace {
   svg(strings: TemplateStringsArray, ...values: unknown[]): Displayable;
   /**
    * Display math written in TeX, as a tagged template or a call with one
-   * string. Interpolated values are inserted as is, without escaping; a
-   * value with a `toTeX()` method, such as a nerdamer expression, is
-   * inserted as its TeX. The template's raw text is used, so write `\frac`
-   * with one backslash. cdp-kernel addition, not in `deno jupyter`.
+   * string or one value with a `toTeX()` method. Interpolated values are
+   * inserted as is, without escaping; a value with a `toTeX()` method, such
+   * as a nerdamer expression, is inserted as its TeX. The template's raw
+   * text is used, so write `\frac` with one backslash. cdp-kernel addition,
+   * not in `deno jupyter`.
    *
    * @returns A value that shows as `text/latex`, wrapped in `$$...$$`, with
    *   the TeX source as `text/plain`. `jupyter.tex.inline` wraps in `$...$`.
-   * @throws {TypeError} A plain call that is not given one string.
+   * @throws {TypeError} A plain call that is not given one string or one value
+   *   with a `toTeX()` method.
    * @example
    * ```ts cell
    * const root = String.raw`\sqrt{b^2 - 4ac}`;

@@ -172,13 +172,14 @@ frontends render SVG output as an image, which requires it.
 > **Unreleased.** Available only from a build of `main` (HEAD), not in
 > the latest release.
 
-`jupyter.tex` displays math written in TeX. It takes a template literal or
-a plain call with one string, and interpolated values are inserted as is,
-without escaping. The template's raw text is used, so write `\frac` with
-one backslash. A value with a `toTeX()` method, such as a
-[nerdamer](https://nerdamer.com) expression, is inserted as its TeX.
-`jupyter.tex.inline` takes the same two forms and wraps the TeX in `$...$`
-for math in a line of text, instead of `$$...$$`.
+`jupyter.tex` displays math written in TeX. It takes a template literal, or
+a plain call with one string or one value that has a `toTeX()` method.
+Interpolated values are inserted as is, without escaping. The template's raw
+text is used, so write `\frac` with one backslash. A value with a `toTeX()`
+method, such as a [nerdamer](https://nerdamer.com) expression, is inserted
+as its TeX, and `jupyter.tex(expression)` shows one by itself.
+`jupyter.tex.inline` takes the same forms and wraps the TeX in `$...$` for
+math in a line of text, instead of `$$...$$`.
 
 ```ts cell
 const root = String.raw`\sqrt{b^2 - 4ac}`;
@@ -393,8 +394,10 @@ nerdamer.diff("(x^2+1)^3", "x");
 ```
 
 The last line shows `6 \cdot x \cdot \left(x^{2}+1\right)^{2}` as math, with
-that TeX as the text version. To show one expression with a label, use
-`` jupyter.tex`f'(x) = ${e}` `` with the expression as `e`.
+that TeX as the text version. Without the class method,
+`jupyter.tex(expression)` shows one expression as math, and
+`` jupyter.tex`f'(x) = ${e}` `` shows it with a label, with the expression
+as `e`.
 
 ### Values shown richly without any code
 

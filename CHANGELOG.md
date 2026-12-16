@@ -8,8 +8,8 @@ Issue and pull request numbers refer to
 
 - `jupyter.tex` and `jupyter.tex.inline` display TeX as `text/latex` math,
   with the TeX source as `text/plain`, as a tagged template or a call with
-  one string. Values with a `toTeX()` method, such as nerdamer expressions,
-  are inserted as their TeX
+  one string or one value with a `toTeX()` method. Interpolated values with
+  `toTeX()`, such as nerdamer expressions, are inserted as their TeX
   ([#586](https://github.com/tlockney/cdp-kernel/issues/586)).
 - The celld target is deprecated, because celld has been archived
   upstream. Use workerd (`cdp-kernel install --runtime workerd`), which

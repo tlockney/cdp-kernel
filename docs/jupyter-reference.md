@@ -19,7 +19,7 @@ reference](widgets-reference.md).
 | [`` jupyter.md`…` ``](#jupyter-md) | A tagged template that renders as Markdown. |
 | [`` jupyter.html`…` ``](#jupyter-html) | A tagged template that renders as HTML. |
 | [`` jupyter.svg`…` ``](#jupyter-svg) | A tagged template that renders as SVG. |
-| [`jupyter.tex`](#jupyter-tex) | Display math written in TeX, as a tagged template or a call with one string. |
+| [`jupyter.tex`](#jupyter-tex) | Display math written in TeX, as a tagged template or a call with one string or one value with a `toTeX()` method. |
 | [`jupyter.image(obj)`](#jupyter-image-obj) | Show a PNG or JPEG. |
 | [`jupyter.$display`](#jupyter-display) | The symbol a class implements to choose how its instances appear. |
 | [`jupyter.format(obj)`](#jupyter-format-obj) | The MIME bundle that displaying a value would send, without showing anything. |
@@ -183,12 +183,13 @@ tex: TexTemplate;
 ```
 
 Display math written in TeX, as a tagged template or a call with one
-string. Interpolated values are inserted as is, without escaping; a
-value with a `toTeX()` method, such as a nerdamer expression, is
-inserted as its TeX. The template's raw text is used, so write `\frac`
-with one backslash. cdp-kernel addition, not in `deno jupyter`.
+string or one value with a `toTeX()` method. Interpolated values are
+inserted as is, without escaping; a value with a `toTeX()` method, such
+as a nerdamer expression, is inserted as its TeX. The template's raw
+text is used, so write `\frac` with one backslash. cdp-kernel addition,
+not in `deno jupyter`.
 
-**Throws** `TypeError`: A plain call that is not given one string.
+**Throws** `TypeError`: A plain call that is not given one string or one value with a `toTeX()` method.
 
 ```ts cell
 const root = String.raw`\sqrt{b^2 - 4ac}`;

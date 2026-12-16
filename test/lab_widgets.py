@@ -10,6 +10,9 @@ through its rendered button.
     npm run test:lab              # every target (the debugger on node and deno)
     npm run test:lab -- deno      # one target
 
+It also checks that jupyter.tex and jupyter.tex.inline output is typeset by
+MathJax in JupyterLab (#586).
+
 Needs uv; the first run downloads Playwright's Chromium.
 """
 
@@ -123,6 +126,17 @@ START_CELL = """(index) => {
 
 VARIABLES_TEXT = """() => document.querySelector(".jp-DebuggerVariables")?.innerText ?? \"\""""
 
+# MathJax's typeset output in a cell's output area (#586): JupyterLab renders
+# text/latex into .jp-RenderedLatex, and MathJax replaces the TeX with an
+# <mjx-container>. Returns the container's text and whether it is display
+# math, or null while the cell has none. The raw TeX source is not in it: the
+# container holds the typeset glyphs.
+MATH_OUTPUT = """(index) => {
+  const out = window.__nb.content.widgets[index].outputArea.node;
+  const box = out.querySelector(".jp-RenderedLatex mjx-container");
+  return box ? JSON.stringify({ display: box.getAttribute("display") === "true", text: box.innerText, raw: out.innerText }) : null;
+}"""
+
 BUTTON_TEXT = """() => document.querySelector("button.cdpk-counter")?.textContent ?? null"""
 
 
@@ -189,6 +203,8 @@ def check(runtime, port):
         new_code_cell("function add(a, b) { return a + b }"),
         new_code_cell("add("),
         new_code_cell("const first: number = 20;\nconst second = first + 1;\nsecond * 2"),
+        new_code_cell("jupyter.tex`\\frac{1}{${2}} + x^2`"),
+        new_code_cell('jupyter.tex.inline("y^2")'),
     ])
     nb.metadata["kernelspec"] = {"name": kernel_name, "display_name": kernel_name, "language": "typescript"}
     nbformat.write(nb, work / "counter.ipynb")
@@ -261,6 +277,16 @@ def check(runtime, port):
                                  timeout=20, what="the Shift-Tab tooltip")
             print("tooltip:", tooltip.splitlines()[:2])
 
+            # jupyter.tex and jupyter.tex.inline (#586) are typeset by
+            # MathJax: the output holds an <mjx-container>, and the TeX
+            # source text is gone from the rendered output.
+            for index, display in ((6, True), (7, False)):
+                run_cell(page, index)
+                math = json.loads(wait_until(page, MATH_OUTPUT, index, timeout=30, what=f"MathJax output for cell {index}"))
+                assert math["display"] is display, math
+                assert math["text"].strip() and "\\frac" not in math["raw"] and "^" not in math["raw"], math
+                print(f"math cell {index}:", "display" if display else "inline", "mjx-container")
+
             debugged = ""
             if runtime in ("node", "deno"):
                 # The visual debugger: toggle it on, click the gutter on line 2,
@@ -293,7 +319,7 @@ def check(runtime, port):
                            timeout=20, what="the cell's result after continue")
                 debugged = "; the visual debugger stops at a breakpoint"
             browser.close()
-        print(f"ok    {runtime}: widget renders and syncs both ways; Shift-Tab tooltip shows{debugged}")
+        print(f"ok    {runtime}: widget renders and syncs both ways; Shift-Tab tooltip shows; jupyter.tex is typeset by MathJax{debugged}")
     finally:
         stop(lab)
 

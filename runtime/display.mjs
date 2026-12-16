@@ -346,19 +346,16 @@ export function createJupyter(host) {
 
   // jupyter.tex (#586): display math as text/latex, with the TeX as text/plain.
   function texFunction(delimiter, name) {
+    const texOf = (value) => (value === undefined ? "" : typeof value?.toTeX === "function" ? value.toTeX() : String(value));
     return (first, ...values) => {
       let src;
       if (Array.isArray(first) && "raw" in first) {
         // The raw strings, so `\frac` and `\beta` need no doubled backslash.
-        src = first.raw.reduce((acc, string, i) => {
-          const value = values[i];
-          const text = value === undefined ? "" : typeof value?.toTeX === "function" ? value.toTeX() : String(value);
-          return acc + string + text;
-        }, "");
-      } else if (typeof first === "string") {
-        src = first;
+        src = first.raw.reduce((acc, string, i) => acc + string + texOf(values[i]), "");
+      } else if (typeof first === "string" || typeof first?.toTeX === "function") {
+        src = texOf(first);
       } else {
-        throw new TypeError(`${name} takes a template literal or a string of TeX.`);
+        throw new TypeError(`${name} takes a template literal, a string of TeX or a value with a toTeX() method.`);
       }
       src = src.trim();
       return { [$display]: () => ({ "text/latex": delimiter + src + delimiter, "text/plain": src }) };
