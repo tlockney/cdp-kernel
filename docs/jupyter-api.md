@@ -372,7 +372,7 @@ For type checking, see [Editor types](editor-types.md): only
 > the latest release.
 
 A symbolic library such as [nerdamer](https://nerdamer.com) returns
-expression objects that have a `toTeX()` method. Give their class a
+expression objects that have a `toTeX()` method. Give their shared prototype a
 `[Symbol.for("Jupyter.display")]` method (see
 [Custom display for your own classes](#custom-display-for-your-own-classes))
 that returns the same bundle `jupyter.tex` makes, and an expression shows as
@@ -383,9 +383,9 @@ in the notebook, which doesn't install nerdamer:
 ```ts
 import nerdamer from "npm:nerdamer@2.1";
 
-// The class every expression shares, found through one instance.
-const Expression = Object.getPrototypeOf(nerdamer("x"));
-Expression[Symbol.for("Jupyter.display")] = function () {
+// The prototype every expression shares, found through one instance.
+const expressionProto = Object.getPrototypeOf(nerdamer("x"));
+expressionProto[Symbol.for("Jupyter.display")] = function () {
   const tex = this.toTeX();
   return { "text/latex": `$$${tex}$$`, "text/plain": tex };
 };
@@ -394,7 +394,7 @@ nerdamer.diff("(x^2+1)^3", "x");
 ```
 
 The last line shows `6 \cdot x \cdot \left(x^{2}+1\right)^{2}` as math, with
-that TeX as the text version. Without the class method,
+that TeX as the text version. Without the prototype method,
 `jupyter.tex(expression)` shows one expression as math, and
 `` jupyter.tex`f'(x) = ${e}` `` shows it with a label, with the expression
 as `e`.
