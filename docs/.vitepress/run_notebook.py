@@ -11,8 +11,9 @@ before a later cell changed the model.
 A cell's `docs.view_sends` metadata (from a <!-- view sends for ... -->
 comment on the page) lists comm messages to send as the view of the
 cell's widget, as a click or a slider would, once the cell has run. The
-kernel's replies are saved: its state changes in the snapshot, and the
-custom messages it sends the views, which the page replays.
+kernel's replies are saved: its state changes in the snapshot, the
+custom messages it sends the views, which the page replays, and the
+outputs it replaces with `update_display_data`.
 
 The kernel is cdp-node as installed from this checkout into a temporary
 JUPYTER_DATA_DIR, so the output is this checkout's and the user's own
@@ -107,6 +108,13 @@ class DocsClient(NotebookClient):
                 return
             if kind in ("comm_msg", "comm_open"):
                 self.handle_comm_msg([], reply, cell_index)
+            elif kind == "update_display_data":
+                # A listener that replaces an output the cell showed, as
+                # jupyter.controls.interact does: the saved output is the
+                # replacement.
+                display_id = (reply["content"].get("transient") or {}).get("display_id")
+                if display_id:
+                    self._update_display_id(display_id, reply)
             elif kind == "error":
                 raise RuntimeError(f"the kernel failed handling a view message: {reply['content']['evalue']}")
             elif kind == "stream" and reply["content"]["name"] == "stderr":

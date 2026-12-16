@@ -96,6 +96,7 @@ const COMM = "runtime/comm.d.mts";
 const WIDGET = "runtime/widget.d.mts";
 const HOST = "runtime/host.d.mts";
 const SQL = "runtime/sql.d.mts";
+const CONTROLS = "runtime/controls.d.mts";
 const GLOBALS = "src/globals.ts";
 
 export const pages: Page[] = [
@@ -119,6 +120,13 @@ reference](widgets-reference.md).`,
         intro: "Methods of [`jupyter.sql`](#jupyter-sql), beside the tag itself.",
       },
       {
+        iface: "Controls",
+        file: CONTROLS,
+        prefix: "jupyter.controls.",
+        heading: "Controls",
+        intro: "Methods of [`jupyter.controls`](#jupyter-controls), beside the namespace itself.",
+      },
+      {
         iface: "Host",
         file: HOST,
         prefix: "host.",
@@ -134,16 +142,23 @@ reference](widgets-reference.md).`,
       { name: "HostOptions", file: HOST },
       { name: "HostCallOptions", file: HOST },
       { name: "PromptOptions", file: GLOBALS },
+      { name: "SliderOptions", file: CONTROLS },
+      { name: "DropdownOptions", file: CONTROLS },
+      { name: "DropdownChoice", file: CONTROLS },
+      { name: "CheckboxOptions", file: CONTROLS },
+      { name: "ColorOptions", file: CONTROLS },
+      { name: "TextOptions", file: CONTROLS },
+      { name: "Interaction", file: CONTROLS },
       { name: "MediaBundle", file: DISPLAY },
       { name: "Displayable", file: DISPLAY },
     ],
     groups: [
       {
         title: "Showing output",
-        members: ["jupyter.display", "jupyter.md", "jupyter.html", "jupyter.svg", "jupyter.image", "jupyter.$display", "jupyter.format", "jupyter.broadcast"],
+        members: ["jupyter.display", "jupyter.md", "jupyter.html", "jupyter.svg", "jupyter.tex", "jupyter.image", "jupyter.$display", "jupyter.format", "jupyter.broadcast"],
       },
       { title: "Data", members: ["jupyter.table", "jupyter.sql", "jupyter.chart"] },
-      { title: "Asking and interrupting", members: ["prompt", "confirm", "jupyter.signal", "jupyter.comm", "jupyter.widget"] },
+      { title: "Asking and interrupting", members: ["prompt", "confirm", "jupyter.signal", "jupyter.comm", "jupyter.widget", "jupyter.controls"] },
       { title: "Notebooks as programs", members: ["jupyter.params", "jupyter.result", "jupyter.host", "host"] },
       { title: "The kernel", members: ["jupyter.version", "jupyter.runtime"] },
     ],

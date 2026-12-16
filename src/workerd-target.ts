@@ -43,6 +43,7 @@ export const WORKER_MODULES = [
   "comm.mjs",
   "host.mjs",
   "widget.mjs",
+  "controls.mjs",
   "table.mjs",
   "table-paging.mjs",
   "sql.mjs",

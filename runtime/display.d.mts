@@ -1,8 +1,10 @@
 import type { CommApi, Comms } from "./comm.d.mts";
 import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch } from "./host.d.mts";
 import type { Widget, WidgetOptions } from "./widget.d.mts";
+import type { Control, Controls, Interaction } from "./controls.d.mts";
 import type { Sql, SqlColumn, SqlFragment, SqlResult } from "./sql.d.mts";
 
+export type { Control, Controls, Interaction };
 export type { Sql, SqlColumn, SqlFragment, SqlResult };
 export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, Widget, WidgetOptions };
 
@@ -80,6 +82,23 @@ export interface DisplayOptions {
 export interface Displayable {
   /** Returns the value's MIME bundle, or a promise of one. */
   [$display]: () => MediaBundle | Promise<MediaBundle>;
+}
+
+/**
+ * `jupyter.tex`: a tagged template, or a plain call with one string of TeX
+ * or one value with a `toTeX()` method. `inline` takes the same forms.
+ */
+export interface TexTemplate {
+  (strings: TemplateStringsArray, ...values: unknown[]): Displayable;
+  (tex: string | { toTeX(): string }): Displayable;
+  /**
+   * The same as `jupyter.tex`, but wraps the TeX in `$...$`, for math in
+   * a line of text, instead of `$$...$$`.
+   */
+  inline: {
+    (strings: TemplateStringsArray, ...values: unknown[]): Displayable;
+    (tex: string | { toTeX(): string }): Displayable;
+  };
 }
 
 /**
@@ -165,6 +184,26 @@ export interface JupyterNamespace {
    * @see jupyter-api.md#svg
    */
   svg(strings: TemplateStringsArray, ...values: unknown[]): Displayable;
+  /**
+   * Display math written in TeX, as a tagged template or a call with one
+   * string or one value with a `toTeX()` method. Interpolated values are
+   * inserted as is, without escaping; a value with a `toTeX()` method, such
+   * as a nerdamer expression, is inserted as its TeX. The template's raw
+   * text is used, so write `\frac` with one backslash. cdp-kernel addition,
+   * not in `deno jupyter`.
+   *
+   * @returns A value that shows as `text/latex`, wrapped in `$$...$$`, with
+   *   the TeX source as `text/plain`. `jupyter.tex.inline` wraps in `$...$`.
+   * @throws {TypeError} A plain call that is not given one string or one value
+   *   with a `toTeX()` method.
+   * @example
+   * ```ts cell
+   * const root = String.raw`\sqrt{b^2 - 4ac}`;
+   * jupyter.tex`x = \frac{-b \pm ${root}}{2a}`;
+   * ```
+   * @see jupyter-api.md#math-tex
+   */
+  tex: TexTemplate;
   /**
    * Show a PNG or JPEG. The format is read from the bytes, not the file
    * name.
@@ -420,6 +459,22 @@ export interface JupyterNamespace {
    * @see widgets.md#a-first-widget-a-counter
    */
   widget(options: WidgetOptions): Widget;
+  /**
+   * Ready-made [widget](widgets-reference.md#widget-model) controls (`slider`,
+   * `dropdown`, `checkbox`, `color`, `text`) and `interact`, which reruns a
+   * function and replaces its output as the controls change. Their methods
+   * are in the `Controls` section below.
+   *
+   * @availability Wherever `jupyter.widget` does; the frontend needs the
+   *   [anywidget](https://anywidget.dev) extension.
+   * @example
+   * ```ts cell
+   * const slider = jupyter.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
+   * slider; // the cell's result: displays the slider
+   * ```
+   * @see widgets.md#ready-made-controls
+   */
+  controls: Controls;
   /**
    * The parameters of this run: a frozen object, empty unless whoever
    * started the kernel passed some, such as `ganymede execute -p
