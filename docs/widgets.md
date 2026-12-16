@@ -160,14 +160,14 @@ light or dark theme.
 
 | Control | What it is | Options (default) |
 | --- | --- | --- |
-| `jupyter.controls.slider` | A number slider with a readout | `label`, `min` (0), `max` (100), `step` (1), `value` (`min`), `scale` (`"linear"` or `"log"`) |
+| `jupyter.controls.slider` | A number slider with a readout | `label`, `min` (0), `max` (100), `step` (1 for a whole-number range, else a hundredth of the range), `value` (`min`), `scale` (`"linear"` or `"log"`) |
 | `jupyter.controls.dropdown` | One choice from a list | `label`, `options` (required: strings, or `{ label, value }` objects with any JSON value), `value` (the first option's) |
 | `jupyter.controls.checkbox` | A boolean | `label`, `value` (`false`) |
 | `jupyter.controls.color` | A color picker | `label`, `value` (`"#000000"`, always `#rrggbb`) |
 | `jupyter.controls.text` | A one-line text field | `label`, `value` (`""`), `placeholder`, `continuous` (`false`: update on Enter or when the field loses focus; `true`: on every keystroke) |
 
 A bad option throws at once, naming the control: a `RangeError` for
-`min` not below `max`, a `step` of 0 or less, a log scale from 0 or below,
+`min` not below `max`, a `step` of 0 or less or wider than the range, a log scale from 0 or below,
 a `value` that is not one of a dropdown's options or not `#rrggbb`, and a
 `TypeError` for a value of the wrong type. A slider's `value` outside its
 range is moved into it.

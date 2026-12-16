@@ -345,12 +345,15 @@ export function sliderState(options) {
   if (scale === "log" && min <= 0) fail(RangeError, "slider", `a log scale needs min greater than 0, not ${min}`);
   const step = numberOf("slider", opts, "step", undefined);
   if (step !== undefined && !(step > 0)) fail(RangeError, "slider", `step must be greater than 0, not ${step}`);
+  if (step !== undefined && step > max - min) fail(RangeError, "slider", `step (${step}) must not be more than max - min (${max - min})`);
   const value = numberOf("slider", opts, "value", min);
   return {
     label: labelOf("slider", opts),
     min,
     max,
-    step: step ?? (scale === "log" ? null : 1),
+    // With no step: 1 over a whole-number range, else a hundredth of the
+    // range, so a range like 0.0001 to 0.1 can still move.
+    step: step ?? (scale === "log" ? null : Number.isInteger(min) && Number.isInteger(max) ? 1 : (max - min) / 100),
     scale,
     value: Math.min(max, Math.max(min, value)),
   };

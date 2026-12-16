@@ -789,3 +789,16 @@ test("interact checks its arguments", async () => {
     await assert.rejects(ns.controls.interact(() => 1, { x: almost } as never), { name: "TypeError", message: /controls\.x is not a widget/ }, missing);
   }
 });
+
+test("slider default step: 1 over whole numbers, a hundredth of a fractional range; step wider than the range throws", () => {
+  const { controls, sent } = harness();
+  controls.slider({ min: 0.0001, max: 0.1, value: 0.01 });
+  assert.equal(openState(sent).step, (0.1 - 0.0001) / 100);
+  controls.slider({ min: 0, max: 2.5 });
+  assert.equal(openState(sent, 1).step, 0.025);
+  controls.slider({ min: -5, max: 5 });
+  assert.equal(openState(sent, 2).step, 1);
+  assert.throws(() => controls.slider({ min: 0, max: 1, step: 2 }), RangeError);
+  controls.slider({ min: 0, max: 1, step: 1 });
+  assert.equal(openState(sent, 3).step, 1);
+});

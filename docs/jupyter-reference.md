@@ -772,7 +772,7 @@ positions are evenly spaced in log10 of the value.
 
 **Returns** `Control<number>`: The widget; `get("value")` is a number.
 
-**Throws** `RangeError`: `min` is not less than `max`, `step` is not above `0`, a number is not finite, `scale` is unknown, or a log scale has `min` of `0` or less.
+**Throws** `RangeError`: `min` is not less than `max`, `step` is not above `0` or is more than `max - min`, a number is not finite, `scale` is unknown, or a log scale has `min` of `0` or less.
 
 **Throws** `TypeError`: An option has the wrong type.
 
@@ -1287,7 +1287,7 @@ Options for `jupyter.controls.slider`. Unknown keys are ignored.
 | `label` | `string` | no | Text beside the slider. Default none. |
 | `min` | `number` | no | The smallest value. Default `0`. Must be less than `max`; above `0` on a log scale. |
 | `max` | `number` | no | The largest value. Default `100`. |
-| `step` | `number` | no | The spacing of values, above `0`. Default `1`. On a log scale with no `step`, values are rounded to 4 significant digits instead. |
+| `step` | `number` | no | The spacing of values, above `0` and at most `max - min`. Default `1` when `min` and `max` are whole numbers, else a hundredth of the range. On a log scale with no `step`, values are rounded to 4 significant digits instead. |
 | `value` | `number` | no | The starting value, clamped into `min` to `max`. Default `min`. |
 | `scale` | `"linear" \| "log"` | no | `"linear"` (the default), or `"log"`: the slider's positions are spread evenly in log10 of the value (1000 positions from `min` to `max`). |
 
