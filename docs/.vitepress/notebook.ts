@@ -143,7 +143,15 @@ export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widge
   const data = output.data ?? {};
   const get = (mime: string) => (mime in data ? (typeof data[mime] === "string" || Array.isArray(data[mime]) ? join(data[mime] as string | string[]) : data[mime]) : undefined);
   const html = get("text/html");
-  if (typeof html === "string") return `<div class="nb-html">${html.replace(/<script\b[\s\S]*?<\/script>/gi, "")}</div>`;
+  if (typeof html === "string") {
+    // The page doesn't run output scripts. HTML that is only a script's
+    // placeholder (an empty <div> a library draws into) would show nothing,
+    // so a bundle like that falls through to its other types.
+    const shown = html.replace(/<script\b[\s\S]*?<\/script>/gi, "");
+    if (/<(img|svg|canvas|iframe|video|audio|object|embed|picture|table|hr)\b/i.test(shown) || shown.replace(/<[^>]*>/g, "").trim()) {
+      return `<div class="nb-html">${shown}</div>`;
+    }
+  }
   const svg = get("image/svg+xml");
   if (typeof svg === "string") {
     // As an <img>, so its styles stay its own. That needs the SVG namespace,

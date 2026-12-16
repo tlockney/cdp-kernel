@@ -6,6 +6,12 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- [The `jupyter` namespace](https://cdp-kernel.org/docs/jupyter-api#3d-plots)
+  has a "3D plots" section: a surface plot sent as a Plotly MIME bundle with
+  `jupyter.display`, an HTML form that loads plotly.js, and a text summary,
+  and which frontends show which. The docs site shows the text summary for
+  an output whose HTML is only a script's placeholder
+  ([#587](https://github.com/tlockney/cdp-kernel/issues/587)).
 - The celld target is deprecated, because celld has been archived
   upstream. Use workerd (`cdp-kernel install --runtime workerd`), which
   runs Workers and Durable Objects and a Workers project's bindings.

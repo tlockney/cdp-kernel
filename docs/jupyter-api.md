@@ -645,6 +645,8 @@ are drawn in `currentColor` on no background: the Ganymede apps give
 them the notebook's text color, light or dark; a frontend that shows SVG
 as a plain image, such as JupyterLab, draws them black.
 
+Both are 2D; for a surface, see [3D plots](#3d-plots).
+
 Pass a [Vega-Lite](https://vega.github.io/vega-lite/) spec:
 
 ```ts cell
@@ -705,6 +707,70 @@ use, so a notebook that draws no chart loads none of them. A chart past
 or sample the data first, for example with `jupyter.sql`. workerd and
 celld bundle a cell's imports before it runs, so `jupyter.chart` isn't
 available there.
+
+#### 3D plots
+
+`jupyter.chart` takes Vega-Lite and Observable Plot, which draw in two
+dimensions, so it has no surface plot. For one, such as a function of two
+variables f(x, y) = 2x^3 + 3y^3 or a loss surface, send a
+[Plotly](https://plotly.com/javascript/) figure as a raw MIME bundle with
+[`jupyter.display`](#sending-a-mime-bundle-directly). The bundle holds the
+figure as `application/vnd.plotly.v1+json` for frontends that draw Plotly,
+an HTML form that loads plotly.js from a CDN for frontends that don't, and
+a text summary for readers that can't draw anything:
+
+```ts cell
+const linspace = (a: number, b: number, n: number) =>
+  Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+
+// A Plotly figure as a MIME bundle: the figure, an HTML form, a text summary.
+function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
+  const id = `plotly-${crypto.randomUUID()}`;
+  // "<" as <, so "</script>" in the data can't end the script tag.
+  const json = JSON.stringify(figure).replace(/</g, "\\u003c");
+  return {
+    "application/vnd.plotly.v1+json": figure,
+    "text/html":
+      `<div id="${id}"></div><script src="https://cdn.plot.ly/plotly-4.3.1.min.js" charset="utf-8"></script>` +
+      `<script>const fig = ${json}; Plotly.newPlot(${JSON.stringify(id)}, fig.data, fig.layout);</script>`,
+    "text/plain": summary,
+  };
+}
+
+const xs = linspace(-2, 2, 25);
+const ys = linspace(-2, 2, 25);
+const z = ys.map((y) => xs.map((x) => 2 * x ** 3 + 3 * y ** 3));
+
+await jupyter.display(
+  plotly(
+    { data: [{ type: "surface", x: xs, y: ys, z }], layout: { title: { text: "f(x, y) = 2x³ + 3y³" } } },
+    "Surface plot of f(x, y) = 2x^3 + 3y^3 for x and y in [-2, 2], on a 25 x 25 grid (1 trace).",
+  ),
+  { raw: true },
+);
+```
+
+Keep the grid small: the notebook saves every point, twice, in the Plotly
+form and in the HTML. A 25 by 25 grid is 625 points. The script URL names
+an exact plotly.js version (4.3.1 was the latest when this was written),
+so a later release can't change what the notebook shows.
+
+Where each form shows:
+
+| Frontend | What it shows |
+| --- | --- |
+| JupyterLab | The Plotly form, when the extension that the `plotly` Python package installs (`jupyterlab-plotly`) is there. Without it, the HTML form: JupyterLab runs an output's scripts only when the notebook is trusted, which includes outputs the current session produced. |
+| VS Code | The Plotly form, with the [Jupyter Notebook Renderers](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter-renderers) extension that comes with the Jupyter extension. |
+| The Ganymede apps | The HTML form. The apps have no Plotly renderer. They show HTML in a sandboxed frame, run its scripts when the notebook is trusted, and need network access to reach the CDN. |
+| An agent, `jupyter console`, a notebook converted to text | The text summary. |
+| This page | The text summary: the page doesn't run output scripts. |
+
+Because the bundle goes out as it is, with no chart library loaded in the
+kernel, this works on every runtime where `jupyter.display` does, unlike
+`jupyter.chart`.
+
+For a flat view of the same function, `jupyter.chart` can draw a heatmap
+or contour plot with Observable Plot's `Plot.raster` or `Plot.contour`.
 
 ## Asking and interrupting
 
