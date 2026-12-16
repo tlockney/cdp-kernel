@@ -726,13 +726,29 @@ const linspace = (a: number, b: number, n: number) =>
 // A Plotly figure as a MIME bundle: the figure, an HTML form, a text summary.
 function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
   const id = `plotly-${crypto.randomUUID()}`;
-  // "<" as <, so "</script>" in the data can't end the script tag.
+  // "<" as \u003c, so "</script>" in the data can't end the script tag.
   const json = JSON.stringify(figure).replace(/</g, "\\u003c");
+  // One inline script in a function of its own, so two outputs in one page
+  // don't share names. It draws at once when Plotly is loaded; otherwise it
+  // adds the CDN script (or waits for one an earlier output added) and
+  // draws when that loads. A frontend that re-creates script tags loads
+  // them without waiting, so the drawing can't be a second script.
+  const script = `(() => {
+  const draw = () => { const fig = ${json}; Plotly.newPlot(${JSON.stringify(id)}, fig.data, fig.layout); };
+  if (window.Plotly) return draw();
+  let s = document.getElementById("plotly-loader");
+  if (!s) {
+    s = document.createElement("script");
+    s.id = "plotly-loader";
+    s.src = "https://cdn.plot.ly/plotly-4.3.1.min.js";
+    s.charset = "utf-8";
+    document.head.appendChild(s);
+  }
+  s.addEventListener("load", draw);
+})();`;
   return {
     "application/vnd.plotly.v1+json": figure,
-    "text/html":
-      `<div id="${id}"></div><script src="https://cdn.plot.ly/plotly-4.3.1.min.js" charset="utf-8"></script>` +
-      `<script>const fig = ${json}; Plotly.newPlot(${JSON.stringify(id)}, fig.data, fig.layout);</script>`,
+    "text/html": `<div id="${id}"></div><script>${script}</script>`,
     "text/plain": summary,
   };
 }
@@ -771,6 +787,9 @@ kernel, this works on every runtime where `jupyter.display` does, unlike
 
 For a flat view of the same function, `jupyter.chart` can draw a heatmap
 or contour plot with Observable Plot's `Plot.raster` or `Plot.contour`.
+
+A `jupyter.chart` form for Plotly figures is planned
+([#589](https://github.com/tlockney/cdp-kernel/issues/589)).
 
 ## Asking and interrupting
 
