@@ -1,8 +1,10 @@
 import type { CommApi, Comms } from "./comm.d.mts";
 import type { Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch } from "./host.d.mts";
 import type { Widget, WidgetOptions } from "./widget.d.mts";
+import type { Control, Controls, Interaction } from "./controls.d.mts";
 import type { Sql, SqlColumn, SqlFragment, SqlResult } from "./sql.d.mts";
 
+export type { Control, Controls, Interaction };
 export type { Sql, SqlColumn, SqlFragment, SqlResult };
 export type { CommApi, Host, HostCallOptions, HostError, HostErrorCode, HostNotebooks, HostOptions, HostSelf, NotebookEntry, NotebookHit, NotebookSearch, Widget, WidgetOptions };
 
@@ -420,6 +422,26 @@ export interface JupyterNamespace {
    * @see widgets.md#a-first-widget-a-counter
    */
   widget(options: WidgetOptions): Widget;
+  /**
+   * Ready-made [widget](widgets-reference.md#widget-model) controls (`slider`,
+   * `dropdown`, `checkbox`, `color`, `text`) and `interact`, which reruns a
+   * function and replaces its output as the controls change. Their methods
+   * are in the `Controls` section below.
+   *
+   * > [!NOTE]
+   * > **Unreleased.** Available only from a build of `main` (HEAD), not in
+   * > the latest release.
+   *
+   * @availability Wherever `jupyter.widget` does; the frontend needs the
+   *   [anywidget](https://anywidget.dev) extension.
+   * @example
+   * ```ts cell
+   * const slider = jupyter.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
+   * slider; // the cell's result: displays the slider
+   * ```
+   * @see widgets.md#ready-made-controls
+   */
+  controls: Controls;
   /**
    * The parameters of this run: a frozen object, empty unless whoever
    * started the kernel passed some, such as `ganymede execute -p

@@ -1083,6 +1083,41 @@ def checks(runtime, workdir, offline):
         updates = [c for t, c in out if t == "comm_msg"]
         assert updates == [{"comm_id": model_id, "data": {"method": "update", "state": {"count": 6}, "buffer_paths": []}}], out
 
+    def controls_slider(s):
+        reply, out = s.run('globalThis.lr = jupyter.controls.slider({ label: "Rate", min: 0.0001, max: 1, scale: "log", value: 0.01 });\nlr')
+        assert reply["status"] == "ok", reply
+        opens = [c for t, c in out if t == "comm_open"]
+        assert opens and opens[0]["target_name"] == "jupyter.widget", out
+        state = opens[0]["data"]["state"]
+        assert state["_model_name"] == "AnyModel" and "cdpk-control" in state["_css"], state
+        assert {k: state[k] for k in ("label", "min", "max", "step", "scale", "value")} == {
+            "label": "Rate", "min": 0.0001, "max": 1, "step": None, "scale": "log", "value": 0.01}, state
+        model_id = opens[0]["comm_id"]
+        view = result_of(out)["application/vnd.jupyter.widget-view+json"]
+        assert view["model_id"] == model_id, view
+        s.send_shell("comm_msg", {"comm_id": model_id, "data": {"method": "update", "state": {"value": 0.5}, "buffer_paths": []}})
+        _, out = s.run('lr.get("value")')
+        assert strip_ansi(result_of(out)["text/plain"]) == "0.5", out
+        reply, out = s.run('jupyter.controls.slider({ min: 5, max: 1 })')
+        assert reply["status"] == "error" and reply["ename"] == "RangeError", reply
+
+    def controls_interact_updates_after_the_cell(s):
+        reply, out = s.run('globalThis.n = jupyter.controls.slider({ value: 1 });\n'
+                           'await jupyter.controls.interact(({ n }) => `n is ${n}`, { n });')
+        assert reply["status"] == "ok", reply
+        shown = [c for t, c in out if t == "display_data"]
+        assert len(shown) == 2, out
+        display_id = shown[1]["transient"]["display_id"]
+        assert strip_ansi(shown[1]["data"]["text/plain"]).strip("'\"") == "n is 1", shown
+        model_id = shown[0]["data"]["application/vnd.jupyter.widget-view+json"]["model_id"]
+        # The cell is over; the view's update reruns the function and
+        # replaces the output.
+        _, msgs = s.send_shell("comm_msg", {"comm_id": model_id, "data": {"method": "update", "state": {"value": 7}, "buffer_paths": []}})
+        updates = [m for m in msgs if m["msg_type"] == "update_display_data"]
+        assert len(updates) == 1, msgs
+        assert updates[0]["content"]["transient"]["display_id"] == display_id, updates
+        assert strip_ansi(updates[0]["content"]["data"]["text/plain"]).strip("'\"") == "n is 7", updates
+
     def comm_handler_error_is_reported(s):
         s.run('jupyter.comm.registerTarget("boom", () => { throw new Error("kaboom"); })')
         _, msgs = s.send_shell("comm_open", {"comm_id": "boom-1", "target_name": "boom", "data": {}})
@@ -1164,7 +1199,7 @@ def checks(runtime, workdir, offline):
         complete, typed_complete, is_complete, inspect_tooltips, inspect_runs_nothing, history_tail, kernelspec_debugger,
         comm_kernel_open_and_info, comm_frontend_msg_reaches_kernel, comm_frontend_open_echoes,
         comm_unknown_target_is_closed, comm_frontend_close, comm_on_subshell_while_cell_awaits,
-        widget_roundtrip, comm_handler_error_is_reported, silent_publishes_only_status, control_status_and_shell_interrupt,
+        widget_roundtrip, controls_slider, controls_interact_updates_after_the_cell, comm_handler_error_is_reported, silent_publishes_only_status, control_status_and_shell_interrupt,
         stop_on_error, stop_on_error_dropped_message, user_expressions,
     ]
     if runtime == "celld":

@@ -64,9 +64,10 @@ Downloads**. To allow it up front, add this to your VS Code settings:
 ```
 
 Python users may know the ready-made ipywidgets controls (`IntSlider`,
-`Dropdown` and so on). Those are Python classes and aren't available here.
-You build controls from plain HTML instead, as the examples show; most take
-a dozen lines.
+`Dropdown` and so on). Those are Python classes and aren't available here,
+but [`jupyter.controls`](#ready-made-controls) has a few of the same
+kind. For anything else you build the control from plain HTML, as the
+examples show; most take a dozen lines.
 
 ## How a widget works
 
@@ -143,6 +144,89 @@ examples on this page build their text with `+` rather than nested
 `${...}`, which would need escaping inside the outer template literal. See
 [Keeping the view in a file](#keeping-the-view-in-a-file) for a way to
 avoid the string altogether.
+
+## Ready-made controls
+
+> [!NOTE]
+> **Unreleased.** Available only from a build of `main` (HEAD), not in
+> the latest release.
+
+For a slider, a drop-down or a color picker you don't need to write a view:
+`jupyter.controls` has them ready. Each is a widget like the counter above:
+display it to show it, read it with `get("value")`, change it with
+`set("value", v)` and react with `on("change:value", (value, previous) => ...)`.
+They are plain HTML inputs that take the page's text color, so they follow a
+light or dark theme.
+
+| Control | What it is | Options (default) |
+| --- | --- | --- |
+| `jupyter.controls.slider` | A number slider with a readout | `label`, `min` (0), `max` (100), `step` (1), `value` (`min`), `scale` (`"linear"` or `"log"`) |
+| `jupyter.controls.dropdown` | One choice from a list | `label`, `options` (required: strings, or `{ label, value }` objects with any JSON value), `value` (the first option's) |
+| `jupyter.controls.checkbox` | A boolean | `label`, `value` (`false`) |
+| `jupyter.controls.color` | A color picker | `label`, `value` (`"#000000"`, always `#rrggbb`) |
+| `jupyter.controls.text` | A one-line text field | `label`, `value` (`""`), `placeholder`, `continuous` (`false`: update on Enter or when the field loses focus; `true`: on every keystroke) |
+
+A bad option throws at once, naming the control: a `RangeError` for
+`min` not below `max`, a `step` of 0 or less, a log scale from 0 or below,
+a `value` that is not one of a dropdown's options or not `#rrggbb`, and a
+`TypeError` for a value of the wrong type. A slider's `value` outside its
+range is moved into it.
+
+A log slider spreads 1000 positions evenly between `log10(min)` and
+`log10(max)`, which suits values that span orders of magnitude, such as a
+learning rate. Its value is rounded to a multiple of `step` if you give
+one, and to 4 significant digits if you don't.
+
+```ts cell
+const samples = jupyter.controls.slider({ label: "Samples", min: 10, max: 1000, step: 10, value: 100 });
+const method = jupyter.controls.dropdown({ label: "Method", options: ["mean", "median"] });
+samples.on("change:value", (value, previous) => {
+  method.set("label", `Method (was ${previous} samples, now ${value})`);
+});
+await jupyter.display(samples);
+await jupyter.display(method);
+```
+
+<!-- view sends for a slider move to 250: [{"method": "update", "state": {"value": 250}}] -->
+
+### Rerunning a function: interact
+
+`jupyter.controls.interact(fn, controls)` shows the controls, then the result
+of `fn`, called with an object of the controls' values by name. When any
+control changes it calls `fn` again and replaces that output. `fn`'s result
+is shown like a cell's value (return `undefined` to show nothing), and an
+error it throws appears in the output as `Error: message`. `fn` may be
+async. If controls change while it is running, it runs once more afterwards
+with the latest values, not once per change.
+
+It resolves with `{ values, rerun(), close() }` after the first run.
+`close()` stops the reruns and leaves the controls as they are. A cell
+that ends with the call shows that object as its result, so the examples
+keep it in a variable.
+
+This example minimises f(x) = (x - 3)² by gradient descent from x = 0.
+Try a learning rate near 1: each step overshoots, and the loss stops
+falling.
+
+```ts cell
+const learningRate = jupyter.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log", value: 0.1 });
+const iterations = jupyter.controls.slider({ label: "Iterations", min: 1, max: 200, value: 20 });
+
+function descend(rate: number, steps: number) {
+  let x = 0;
+  for (let i = 0; i < steps; i++) x -= rate * 2 * (x - 3); // f'(x) = 2 (x - 3)
+  return { x, loss: (x - 3) ** 2 };
+}
+
+const descent = await jupyter.controls.interact(({ learningRate, iterations }) => {
+  const { x, loss } = descend(learningRate, iterations);
+  return jupyter.md`| Learning rate | Iterations | x | Loss |
+| --- | --- | --- | --- |
+| ${learningRate} | ${iterations} | ${x.toPrecision(5)} | ${loss.toPrecision(3)} |`;
+}, { learningRate, iterations });
+```
+
+<!-- view sends for a slider move to 0.5: [{"method": "update", "state": {"value": 0.5}}] -->
 
 ## The kernel reacts to the view
 

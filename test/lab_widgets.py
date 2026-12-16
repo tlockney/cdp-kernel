@@ -123,6 +123,18 @@ START_CELL = """(index) => {
 
 VARIABLES_TEXT = """() => document.querySelector(".jp-DebuggerVariables")?.innerText ?? \"\""""
 
+# jupyter.controls (#588): a slider whose moves rerun an interact output.
+INTERACT = """const rate = jupyter.controls.slider({ label: "Rate", min: 0, max: 10, value: 1 });
+await jupyter.controls.interact(({ rate }) => `rate is ${rate}`, { rate });"""
+
+# Moves the slider in the last cell as a user's drag would: set the input's
+# value and fire its input event.
+MOVE_SLIDER = """(value) => {
+  const input = window.__nb.content.widgets[6].node.querySelector(".cdpk-slider input[type=range]");
+  input.value = String(value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}"""
+
 BUTTON_TEXT = """() => document.querySelector("button.cdpk-counter")?.textContent ?? null"""
 
 
@@ -189,6 +201,7 @@ def check(runtime, port):
         new_code_cell("function add(a, b) { return a + b }"),
         new_code_cell("add("),
         new_code_cell("const first: number = 20;\nconst second = first + 1;\nsecond * 2"),
+        new_code_cell(INTERACT),
     ])
     nb.metadata["kernelspec"] = {"name": kernel_name, "display_name": kernel_name, "language": "typescript"}
     nbformat.write(nb, work / "counter.ipynb")
@@ -250,6 +263,20 @@ def check(runtime, port):
             button_is(page, "count is 10")
             print("after kernel set(10):", page.evaluate(BUTTON_TEXT))
 
+            # A ready-made slider renders, and moving it reruns the interact
+            # output in place.
+            run_cell(page, 6)
+            wait_until(page, "() => Boolean(window.__nb.content.widgets[6].node.querySelector('.cdpk-slider input[type=range]'))",
+                       what="the slider to render")
+            wait_until(page, "() => window.__nb.content.widgets[6].outputArea.node.innerText.includes('rate is 1')",
+                       what="the interact output")
+            assert "Rate" in page.evaluate(CELL_OUTPUT, 6), page.evaluate(CELL_OUTPUT, 6)
+            page.evaluate(MOVE_SLIDER, 7)
+            wait_until(page, "() => window.__nb.content.widgets[6].outputArea.node.innerText.includes('rate is 7')",
+                       what="the interact output to follow the slider")
+            assert "rate is 1" not in page.evaluate(CELL_OUTPUT, 6), page.evaluate(CELL_OUTPUT, 6)
+            print("interact:", page.evaluate(CELL_OUTPUT, 6).replace("\n", " | "))
+
             # Shift-Tab after "add(" shows the inspect_reply as a tooltip. It
             # reads "Signature: add(a, b)" from the runtime, or "function
             # add(a: any, b: any): any" once the language service answers
@@ -293,7 +320,7 @@ def check(runtime, port):
                            timeout=20, what="the cell's result after continue")
                 debugged = "; the visual debugger stops at a breakpoint"
             browser.close()
-        print(f"ok    {runtime}: widget renders and syncs both ways; Shift-Tab tooltip shows{debugged}")
+        print(f"ok    {runtime}: widget renders and syncs both ways; a slider reruns interact; Shift-Tab tooltip shows{debugged}")
     finally:
         stop(lab)
 

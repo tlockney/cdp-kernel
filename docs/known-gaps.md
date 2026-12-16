@@ -1,7 +1,19 @@
 # Known gaps
 
 - Widgets are [anywidget](https://github.com/manzt/anywidget)-style (`jupyter.widget`). The classic ipywidgets
-  controls (sliders, dropdowns) are Python classes, so they're not available.
+  controls are Python classes, so they're not available as such.
+  [`jupyter.controls`](widgets.md#ready-made-controls) covers the common
+  ones: `slider` (like `IntSlider`, `FloatSlider` and `FloatLogSlider`),
+  `dropdown` (`Dropdown`), `checkbox` (`Checkbox`), `color`
+  (`ColorPicker`), `text` (`Text`), and `interact` (`interact`). Not
+  covered: layout boxes (`HBox`, `VBox`), the `Output` widget, `Button`,
+  date and file pickers, `jslink`, `interactive_output`, and `Layout` and
+  `Style` objects. Write those as a [`jupyter.widget`](widgets.md).
+
+> [!NOTE]
+> **Unreleased.** `jupyter.controls` is available only from a build of
+> `main` (HEAD), not in the latest release.
+
 - Typed completion and inspection
   ([Inspection and completion](notebooks.md#inspection-completion-and-history))
   have limits:

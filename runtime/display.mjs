@@ -21,6 +21,7 @@
 import { createComms } from "./comm.mjs";
 import { createHost } from "./host.mjs";
 import { createWidgetFactory } from "./widget.mjs";
+import { createControls } from "./controls.mjs";
 import { createSql } from "./sql.mjs";
 import { createChart } from "./chart.mjs";
 import { isTableLike, pageTable, tableBundle, tableSource } from "./table.mjs";
@@ -529,6 +530,8 @@ export function createJupyter(host) {
     }
   }
 
+  const widget = createWidgetFactory(comms.api, $display);
+
   return {
     namespace: {
       get signal() {
@@ -557,7 +560,8 @@ export function createJupyter(host) {
       $display,
       comm: comms.api,
       host: hostApi.host,
-      widget: createWidgetFactory(comms.api, $display),
+      widget,
+      controls: createControls(widget, display, $display),
     },
     broadcastResult,
     formatNow,

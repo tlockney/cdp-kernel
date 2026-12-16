@@ -6,6 +6,12 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `jupyter.controls` has ready-made widget controls: `slider` (with a log
+  scale), `dropdown`, `checkbox`, `color` and `text`, each a
+  `jupyter.widget` with a built-in view, and `interact(fn, controls)`,
+  which reruns `fn` and replaces its output as a control changes. They
+  work wherever `jupyter.widget` does
+  ([#588](https://github.com/tlockney/cdp-kernel/issues/588)).
 - The celld target is deprecated, because celld has been archived
   upstream. Use workerd (`cdp-kernel install --runtime workerd`), which
   runs Workers and Durable Objects and a Workers project's bindings.

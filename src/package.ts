@@ -49,6 +49,7 @@ export const RUNTIME_FILES = [
   "comm.mjs",
   "host.mjs",
   "widget.mjs",
+  "controls.mjs",
   "table.mjs",
   "table-paging.mjs",
   "variables.mjs",
