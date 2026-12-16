@@ -801,4 +801,6 @@ test("slider default step: 1 over whole numbers, a hundredth of a fractional ran
   assert.throws(() => controls.slider({ min: 0, max: 1, step: 2 }), RangeError);
   controls.slider({ min: 0, max: 1, step: 1 });
   assert.equal(openState(sent, 3).step, 1);
+  controls.slider({ min: 0.1, max: 0.3, step: 0.2 });
+  assert.equal(openState(sent, 4).step, 0.2);
 });

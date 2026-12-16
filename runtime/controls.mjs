@@ -345,7 +345,9 @@ export function sliderState(options) {
   if (scale === "log" && min <= 0) fail(RangeError, "slider", `a log scale needs min greater than 0, not ${min}`);
   const step = numberOf("slider", opts, "step", undefined);
   if (step !== undefined && !(step > 0)) fail(RangeError, "slider", `step must be greater than 0, not ${step}`);
-  if (step !== undefined && step > max - min) fail(RangeError, "slider", `step (${step}) must not be more than max - min (${max - min})`);
+  // A tolerance, so a step equal to the range survives float rounding
+  // (0.3 - 0.1 is 0.19999999999999998).
+  if (step !== undefined && step > (max - min) * (1 + 1e-9)) fail(RangeError, "slider", `step (${step}) must not be more than max - min (${max - min})`);
   const value = numberOf("slider", opts, "value", min);
   return {
     label: labelOf("slider", opts),
