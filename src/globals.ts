@@ -27,7 +27,7 @@ export interface PromptOptions {
 
 declare global {
   /**
-   * The notebook display API: `display`, `md`/`html`/`svg` templates,
+   * The notebook display API: `display`, `md`/`html`/`svg`/`tex` templates,
    * `image`, `format`, `broadcast`. The same object as `Deno.jupyter` in
    * `deno jupyter`.
    */

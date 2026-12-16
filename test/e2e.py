@@ -247,6 +247,13 @@ def checks(runtime, workdir, offline):
         _, out = s.run("jupyter.md`**bold** ${1 + 1}`")
         assert result_of(out) == {"text/markdown": "**bold** 2"}, out
 
+    def tex_template(s):
+        _, out = s.run("jupyter.tex`f'(x) = \\frac{1}{${1 + 1}}`")
+        src = "f'(x) = \\frac{1}{2}"
+        assert result_of(out) == {"text/latex": "$$" + src + "$$", "text/plain": src}, out
+        _, out = s.run('jupyter.tex.inline("x^2")')
+        assert result_of(out) == {"text/latex": "$x^2$", "text/plain": "x^2"}, out
+
     def update_display(s):
         _, out = s.run(
             'await jupyter.display(jupyter.md`one`, { display_id: "d1" });\n'
@@ -1158,7 +1165,7 @@ def checks(runtime, workdir, offline):
     tests = [
         kernel_info, stdout_stream, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
         top_level_await, object_literal, thrown_error, structured_traceback, syntax_error,
-        display_ordering, display_symbol, markdown_template, update_display,
+        display_ordering, display_symbol, markdown_template, tex_template, update_display,
         png_bytes, node_builtin_import, relative_ts_import, import_meta,
         prompt_stdin, prompt_without_stdin, uncaught_later,
         complete, typed_complete, is_complete, inspect_tooltips, inspect_runs_nothing, history_tail, kernelspec_debugger,
