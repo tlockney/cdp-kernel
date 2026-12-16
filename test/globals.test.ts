@@ -37,6 +37,7 @@ test("declared jupyter namespace matches the runtime namespace", () => {
     md: true,
     html: true,
     svg: true,
+    tex: true,
     image: true,
     $display: true,
     comm: true,

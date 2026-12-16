@@ -281,6 +281,32 @@ test("md, html and svg tagged templates", async () => {
   assert.deepEqual(await format(svg`<svg/>`), { "image/svg+xml": "<svg/>" });
 });
 
+test("tex: template, plain call, inline, toTeX values, undefined and trimming", async () => {
+  const { jupyter } = setup();
+  const { tex, format } = jupyter.namespace;
+  const bundle = (src: string, d = "$$") => ({ "text/latex": `${d}${src}${d}`, "text/plain": src });
+  const e = { toTeX: () => "x^{2}" };
+  // The raw text is used: \f and \b are not form feed and backspace.
+  assert.deepEqual(await format(tex`f'(x) = ${e}`), bundle("f'(x) = x^{2}"));
+  assert.deepEqual(await format(tex`\frac{1}{${2}} \beta${undefined}`), bundle("\\frac{1}{2} \\beta"));
+  assert.deepEqual(await format(tex`\n ${"<b>&"}`), bundle("\\n <b>&"));
+  assert.deepEqual(await format(tex`
+    a + b
+  `), bundle("a + b"));
+  assert.deepEqual(await format(tex(e.toTeX())), bundle("x^{2}"));
+  assert.deepEqual(await format(tex("  y  ")), bundle("y"));
+  assert.deepEqual(await format(tex(e)), bundle("x^{2}"));
+  assert.deepEqual(await format(tex.inline(e)), bundle("x^{2}", "$"));
+  assert.deepEqual(await format(tex.inline`a ${e}`), bundle("a x^{2}", "$"));
+  assert.deepEqual(await format(tex.inline("z")), bundle("z", "$"));
+  for (const bad of [42, undefined, null, { toTeX: "x" }, ["a"]]) {
+    // @ts-expect-error not a string or a template
+    assert.throws(() => tex(bad), { name: "TypeError", message: /jupyter\.tex/ });
+    // @ts-expect-error not a string or a template
+    assert.throws(() => tex.inline(bad), { name: "TypeError", message: /jupyter\.tex\.inline/ });
+  }
+});
+
 test("image accepts bytes or a path and rejects other data", async () => {
   const { jupyter } = setup();
   const { image, format } = jupyter.namespace;

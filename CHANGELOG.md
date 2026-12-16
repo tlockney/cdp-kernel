@@ -6,6 +6,11 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `jupyter.tex` and `jupyter.tex.inline` display TeX as `text/latex` math,
+  with the TeX source as `text/plain`, as a tagged template or a call with
+  one string or one value with a `toTeX()` method. Interpolated values with
+  `toTeX()`, such as nerdamer expressions, are inserted as their TeX
+  ([#586](https://github.com/tlockney/cdp-kernel/issues/586)).
 - `jupyter.controls` has ready-made widget controls: `slider` (with a log
   scale), `dropdown`, `checkbox`, `color` and `text`, each a
   `jupyter.widget` with a built-in view, and `interact(fn, controls)`,

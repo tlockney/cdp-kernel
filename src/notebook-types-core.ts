@@ -822,7 +822,7 @@ function extensionOf(ts: typeof TS, path: string): TS.Extension | undefined {
 export function kernelGlobals(display: string | null, untyped: string[] = []): string {
   const jupyter = display === null ? "any" : `import(${JSON.stringify(display)}).JupyterNamespace`;
   return `declare global {${untyped.map((name) => `\n  var ${name}: any;`).join("")}
-  /** The notebook display API: display, md/html/svg templates, image, format, broadcast. */
+  /** The notebook display API: display, md/html/svg/tex templates, image, format, broadcast. */
   var jupyter: ${jupyter};
   /** Asks the frontend for a line of input. Null when the frontend didn't allow input for this cell. */
   function prompt(message?: string, defaultValue?: string, options?: { password?: boolean }): string | null;
