@@ -561,7 +561,7 @@ export function createJupyter(host) {
       comm: comms.api,
       host: hostApi.host,
       widget,
-      controls: createControls(widget, display, $display),
+      controls: createControls(widget, display),
     },
     broadcastResult,
     formatNow,

@@ -219,9 +219,11 @@ export interface Controls {
   /**
    * Show controls and the result of a function of their values, and rerun
    * the function, replacing its output, whenever a control changes. The
-   * function may be async: a change during a run waits, and one more run
-   * with the latest values follows (several changes make one run). An error
-   * it throws appears in the output as `Error: message` text.
+   * function may be async: the kernel doesn't wait for a run before it
+   * handles the next change from the view, a change during a run waits,
+   * and one more run with the latest values follows (several changes make
+   * one run). An error it throws appears in the output as text, `${name}: ${message}` (for
+   * example `RangeError: step must be positive`).
    *
    * @param fn Called with the controls' values by name. Its result is shown
    *   like a cell's value; `undefined` shows nothing.
@@ -252,5 +254,4 @@ export interface Controls {
 export function createControls(
   widget: (options: { esm: string; css?: string; state?: WidgetState }) => Widget,
   display: (value: unknown, options?: { raw?: boolean; update?: boolean; display_id?: string }) => Promise<void>,
-  $display: symbol,
 ): Controls;

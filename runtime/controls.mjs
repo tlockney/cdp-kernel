@@ -10,7 +10,7 @@
 // handed to the frontend as their source (`Function.prototype.toString`), so
 // the code that runs in the browser is the code that is read and tested
 // here. That is why the view functions and the helpers they share (`field`,
-// `logPosition`, `logValue`) refer to nothing outside themselves except
+// `logPosition`, `logValue`, `jsonEqual`) refer to nothing outside themselves except
 // each other.
 
 /** How many positions a log-scale slider's range input has. */
@@ -61,6 +61,16 @@ function field(el, kind) {
   root.append(text);
   el.append(root);
   return { doc, root, text };
+}
+
+/** Deep equality of JSON values: object key order doesn't matter. */
+function jsonEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => Object.hasOwn(b, key) && jsonEqual(a[key], b[key]));
 }
 
 function renderSlider({ model, el }) {
@@ -114,7 +124,6 @@ function renderDropdown({ model, el }) {
   const select = doc.createElement("select");
   root.append(select);
 
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const sync = () => {
     text.textContent = model.get("label") ?? "";
     text.hidden = !text.textContent;
@@ -127,7 +136,7 @@ function renderDropdown({ model, el }) {
         return item;
       }),
     );
-    select.selectedIndex = options.findIndex((option) => same(option.value, model.get("value")));
+    select.selectedIndex = options.findIndex((option) => jsonEqual(option.value, model.get("value")));
   };
   select.addEventListener("change", () => {
     const option = (model.get("options") ?? [])[select.selectedIndex];
@@ -266,7 +275,7 @@ const CSS = `
 /** The view modules, by control. Exported for tests. */
 export const VIEWS = {
   slider: viewModule(renderSlider, logPosition, logValue),
-  dropdown: viewModule(renderDropdown),
+  dropdown: viewModule(renderDropdown, jsonEqual),
   checkbox: viewModule(renderCheckbox),
   color: viewModule(renderColor),
   text: viewModule(renderText),
@@ -314,16 +323,6 @@ function stringOf(control, options, key, fallback) {
   if (value === undefined) return fallback;
   if (typeof value !== "string") fail(TypeError, control, `${key} must be a string`);
   return value;
-}
-
-/** Deep equality of JSON values: object key order doesn't matter. */
-function jsonEqual(a, b) {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) => Object.hasOwn(b, key) && jsonEqual(a[key], b[key]));
 }
 
 /**
@@ -421,9 +420,8 @@ function errorText(err) {
 /**
  * @param {Function} widget `jupyter.widget`
  * @param {(value: unknown, options?: object) => Promise<void>} display `jupyter.display`
- * @param {symbol} $display
  */
-export function createControls(widget, display, $display) {
+export function createControls(widget, display) {
   const control = (name, state) => widget({ esm: VIEWS[name], css: CSS, state });
 
   async function interact(fn, controls) {
@@ -458,7 +456,6 @@ export function createControls(widget, display, $display) {
         failed = true;
       }
       const options = { display_id: displayId, update: !first };
-      first = false;
       if (failed) {
         await display({ "text/plain": errorText(failure) }, { ...options, raw: true });
       } else if (result === undefined) {
@@ -467,6 +464,8 @@ export function createControls(widget, display, $display) {
       } else {
         await display(result, options);
       }
+      // Only now does the display id exist for updates to replace.
+      first = false;
     }
 
     function rerun() {
@@ -483,7 +482,8 @@ export function createControls(widget, display, $display) {
               await show();
             } catch (err) {
               // Formatting or sending the result failed; show that instead.
-              await display({ "text/plain": errorText(err) }, { display_id: displayId, update: true, raw: true });
+              await display({ "text/plain": errorText(err) }, { display_id: displayId, update: !first, raw: true });
+              first = false;
             }
           } while (again);
         } finally {
@@ -493,7 +493,15 @@ export function createControls(widget, display, $display) {
       return current;
     }
 
-    const listener = () => rerun();
+    // Not awaited: the kernel handles one frontend message at a time, so a
+    // listener that waited for the run would hold the next change back until
+    // `fn` finished, and changes could never coalesce.
+    const listener = () => {
+      rerun().catch((err) => {
+        // Even showing the error failed: the person sees it in the stderr stream.
+        console.error(`jupyter.controls.interact: ${errorText(err)}`);
+      });
+    };
     for (const name of names) {
       await display(controls[name]);
     }

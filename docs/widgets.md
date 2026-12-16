@@ -195,8 +195,11 @@ await jupyter.display(method);
 of `fn`, called with an object of the controls' values by name. When any
 control changes it calls `fn` again and replaces that output. `fn`'s result
 is shown like a cell's value (return `undefined` to show nothing), and an
-error it throws appears in the output as `Error: message`. `fn` may be
-async. If controls change while it is running, it runs once more afterwards
+error it throws appears in the output as `${name}: ${message}`, such as
+`RangeError: step must be positive`. `fn` may be async. The kernel handles
+one message from the view at a time, so `interact` doesn't make the view's
+update wait for `fn`: the update returns at once and `fn` runs on its
+own. If controls change while it is running, it runs once more afterwards
 with the latest values, not once per change.
 
 It resolves with `{ values, rerun(), close() }` after the first run.
@@ -205,8 +208,12 @@ that ends with the call shows that object as its result, so the examples
 keep it in a variable.
 
 This example minimises f(x) = (x - 3)² by gradient descent from x = 0.
-Try a learning rate near 1: each step overshoots, and the loss stops
-falling.
+Each step multiplies the distance from 3 by 1 - 2 × rate, so any rate
+below 1 converges: 0.5 lands on 3 in one step, and 0.1 and 0.9 take the
+same number of steps to get close (0.9 overshoots and swings back). At a
+rate of exactly 1 each step jumps to the far side of 3 and back, so x is
+0 after every even number of steps and never converges. (Above 1 it would
+diverge, but the slider stops at 1.)
 
 ```ts cell
 const learningRate = jupyter.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log", value: 0.1 });

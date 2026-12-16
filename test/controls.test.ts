@@ -22,7 +22,7 @@ function harness() {
   const displayed: unknown[] = [];
   const controls = createControls(createWidgetFactory(comms.api, $display), async (value) => {
     displayed.push(value);
-  }, $display);
+  });
   const frontendUpdate = (id: string, state: Record<string, unknown>) =>
     comms.dispatch("comm_msg", { comm_id: id, data: { method: "update", state, buffer_paths: [] } }, {}, []);
   return { sent, controls, displayed, frontendUpdate };
@@ -203,7 +203,9 @@ class FakeElement {
   className = "";
   textContent = "";
   hidden = false;
-  value = "";
+  #value = "";
+  /** How many times `value` was assigned, to see redundant writes. */
+  valueWrites = 0;
   checked = false;
   type = "";
   min = "";
@@ -216,6 +218,13 @@ class FakeElement {
   constructor(tagName: string, ownerDocument: { createElement(tag: string): FakeElement }) {
     this.tagName = tagName;
     this.ownerDocument = ownerDocument;
+  }
+  get value() {
+    return this.#value;
+  }
+  set value(next: string) {
+    this.valueWrites++;
+    this.#value = next;
   }
   get valueAsNumber() {
     return Number(this.value);
@@ -296,7 +305,7 @@ async function mount(name: ControlName, options: object) {
   const comms = createComms((msgType, content, metadata, buffers) => {
     sent.push({ msgType, content, metadata: metadata as Record<string, unknown>, buffers });
   }, () => "m-1");
-  const controls = createControls(createWidgetFactory(comms.api, $display), async () => {}, $display);
+  const controls = createControls(createWidgetFactory(comms.api, $display), async () => {});
   (controls as unknown as Record<string, (o: object) => unknown>)[name](options);
   const state = openState(sent);
   const esm = String(state._esm);
@@ -386,6 +395,24 @@ test("dropdown view: choosing sends the option's value, model changes select it"
   assert.equal(model.listenerCount, 0);
 });
 
+test("dropdown view: values equal whatever the key order", async () => {
+  const { model, el } = await mount("dropdown", {
+    options: [{ label: "A", value: { n: 1, k: "v" } }, { label: "B", value: { n: 2, k: "v" } }],
+  });
+  const select = el.find("select");
+  assert.equal(select.selectedIndex, 0);
+  model.fromKernel({ value: { k: "v", n: 1 } });
+  assert.equal(select.selectedIndex, 0);
+  model.fromKernel({ value: { k: "v", n: 2 } });
+  assert.equal(select.selectedIndex, 1);
+  model.fromKernel({ value: { k: "v", n: 3 } });
+  assert.equal(select.selectedIndex, -1);
+  // Nothing is selected, so a change event has no option to send.
+  select.fire("change");
+  assert.deepEqual(model.sets, []);
+  assert.equal(model.saves, 0);
+});
+
 test("checkbox view", async () => {
   const { model, el } = await mount("checkbox", { label: "On", value: true });
   const input = el.find("input", "checkbox");
@@ -439,6 +466,36 @@ test("text view: syncs on change and Enter, and on every key when continuous", a
   assert.deepEqual(live.model.sets, [["value", "h"], ["value", "hi"]]);
 });
 
+test("text view: Enter then change with the same value sends once", async () => {
+  const { model, el } = await mount("text", {});
+  const input = el.find("input", "text");
+  input.value = "typed";
+  input.fire("keydown", { key: "Enter" });
+  input.fire("change"); // the browser's change event after Enter: same value
+  assert.deepEqual(model.sets, [["value", "typed"]]);
+  assert.equal(model.saves, 1);
+});
+
+test("text view: sync doesn't write the input when it already shows the value", async () => {
+  const { model, el } = await mount("text", { value: "a" });
+  const input = el.find("input", "text");
+  assert.equal(input.value, "a");
+  assert.equal(input.valueWrites, 1); // the first sync
+  model.fromKernel({ label: "L", placeholder: "p" });
+  assert.equal(input.valueWrites, 1);
+  model.fromKernel({ value: "a" });
+  assert.equal(input.valueWrites, 1); // a write would move the caret mid-typing
+  input.value = "ab"; // the person types; the view sends it and the model echoes it
+  input.fire("input");
+  input.fire("keydown", { key: "Enter" });
+  const writes = input.valueWrites;
+  model.fromKernel({ value: "ab" });
+  assert.equal(input.valueWrites, writes);
+  model.fromKernel({ value: "kernel" });
+  assert.equal(input.valueWrites, writes + 1);
+  assert.equal(input.value, "kernel");
+});
+
 // ---- interact -------------------------------------------------------------
 
 /** A whole kernel namespace, with its output and comm handler. */
@@ -458,7 +515,12 @@ function kernel() {
     jupyter.commDispatch("comm_msg", { comm_id: id, data: { method: "update", state, buffer_paths: [] } }, {}, []);
   const outputs = () => sent.filter((m) => m.msgType === "display_data" || m.msgType === "update_display_data");
   const flush = () => new Promise((resolve) => setImmediate(resolve));
-  return { ns, sent, frontendUpdate, outputs, flush };
+  // The handler returns before the rerun is done, so wait for a quiet moment.
+  const changed = async (id: string, state: Record<string, unknown>) => {
+    await frontendUpdate(id, state);
+    await flush();
+  };
+  return { ns, sent, frontendUpdate, changed, outputs, flush };
 }
 
 const text = (m: Sent) => m.content.data["text/plain"];
@@ -491,30 +553,30 @@ test("interact displays the controls in order, then the output with a display_id
 });
 
 test("a change reruns the function and updates the same display, after the cell finished", async () => {
-  const { ns, outputs, frontendUpdate } = kernel();
+  const { ns, outputs, changed } = kernel();
   const slider = ns.controls.slider({ value: 1 });
   await ns.controls.interact(({ n }) => `n=${n}`, { n: slider });
   const id = outputs().at(-1)!.content.transient.display_id;
   // The cell is over; the frontend's update arrives as a comm message.
-  await frontendUpdate(slider.id, { value: 8 });
+  await changed(slider.id, { value: 8 });
   const update = outputs().at(-1)!;
   assert.equal(update.msgType, "update_display_data");
   assert.equal(update.content.transient.display_id, id);
   assert.equal(text(update), "n=8");
-  await frontendUpdate(slider.id, { value: 9 });
+  await changed(slider.id, { value: 9 });
   assert.equal(text(outputs().at(-1)!), "n=9");
   assert.equal(outputs().filter((m) => m.msgType === "update_display_data").length, 2);
 });
 
 test("the result is formatted like a cell value; undefined shows an empty output", async () => {
-  const { ns, outputs, frontendUpdate } = kernel();
+  const { ns, outputs, changed } = kernel();
   const slider = ns.controls.slider();
   await ns.controls.interact(({ n }) => (n === 0 ? undefined : ns.md`**${n}**`), { n: slider });
   const first = outputs().at(-1)!;
   assert.equal(first.msgType, "display_data");
   assert.deepEqual(first.content.data, { "text/plain": "" });
   assert.ok(first.content.transient.display_id);
-  await frontendUpdate(slider.id, { value: 4 });
+  await changed(slider.id, { value: 4 });
   assert.deepEqual(outputs().at(-1)!.content.data, { "text/markdown": "**4**" });
 });
 
@@ -527,23 +589,25 @@ test("two interactions get different display ids", async () => {
   assert.notEqual(ids[0], ids[1]);
 });
 
-test("async fn: changes during a run coalesce into one more run with the latest values", async () => {
+test("the change handler doesn't wait for fn, so changes during a run coalesce into one more run", async () => {
   const { ns, outputs, frontendUpdate, flush } = kernel();
   const slider = ns.controls.slider({ value: 0 });
   const gates: (() => void)[] = [];
   const seen: unknown[] = [];
-  const first = ns.controls.interact(async ({ n }) => {
+  await ns.controls.interact(async ({ n }) => {
     seen.push(n);
     if (n !== 0) await new Promise<void>((resolve) => gates.push(resolve));
     return `n=${n}`;
   }, { n: slider });
-  await first;
   assert.deepEqual(seen, [0]);
-  const one = frontendUpdate(slider.id, { value: 1 });
+  // The kernel handles one frontend message at a time, so each of these
+  // must return while fn is still blocked; if one waited, the next change
+  // would never be handled and this would hang.
+  await frontendUpdate(slider.id, { value: 1 });
   await flush();
   assert.deepEqual(seen, [0, 1]); // running, and blocked
-  const two = frontendUpdate(slider.id, { value: 2 });
-  const three = frontendUpdate(slider.id, { value: 3 });
+  await frontendUpdate(slider.id, { value: 2 });
+  await frontendUpdate(slider.id, { value: 3 });
   await flush();
   assert.deepEqual(seen, [0, 1]); // waiting: no concurrent run
   gates.shift()!();
@@ -551,13 +615,60 @@ test("async fn: changes during a run coalesce into one more run with the latest 
   assert.deepEqual(seen, [0, 1, 3]); // one more run, latest values; 2 is skipped
   assert.equal(text(outputs().at(-1)!), "n=1");
   gates.shift()!();
-  await Promise.all([one, two, three]);
+  await flush();
   assert.deepEqual(seen, [0, 1, 3]);
   assert.equal(text(outputs().at(-1)!), "n=3");
 });
 
+test("rerun() resolves when the run it asked for is done, even though changes don't wait", async () => {
+  const { ns, outputs, flush } = kernel();
+  const slider = ns.controls.slider({ value: 0 });
+  const gates: (() => void)[] = [];
+  const interaction = await ns.controls.interact(async ({ n }) => {
+    if (n === 5) await new Promise<void>((resolve) => gates.push(resolve));
+    return `n=${n}`;
+  }, { n: slider });
+  slider.set("value", 5);
+  await flush(); // the change started a run, which waits
+  assert.equal(gates.length, 1);
+  let done = false;
+  const again = interaction.rerun().then(() => (done = true)); // one more run follows the one in progress
+  await flush();
+  assert.equal(done, false);
+  gates.shift()!();
+  await flush();
+  assert.equal(gates.length, 1); // the follow-up run
+  assert.equal(done, false);
+  gates.shift()!();
+  await again;
+  assert.equal(text(outputs().at(-1)!), "n=5");
+});
+
+test("a result that fails to format on the first run still shows an output, and later runs update it", async () => {
+  const { ns, outputs, changed } = kernel();
+  const slider = ns.controls.slider({ value: 0 });
+  await ns.controls.interact(({ n }) => {
+    if (n !== 0) return `n=${n}`;
+    return {
+      [$display]() {
+        throw new Error("cannot format");
+      },
+    };
+  }, { n: slider });
+  const first = outputs().at(-1)!;
+  assert.equal(first.msgType, "display_data"); // not an update of a display that doesn't exist
+  assert.match(text(first), /Error: cannot format/);
+  const id = first.content.transient.display_id;
+  assert.ok(id);
+  await changed(slider.id, { value: 1 });
+  const update = outputs().at(-1)!;
+  assert.equal(update.msgType, "update_display_data");
+  assert.equal(update.content.transient.display_id, id);
+  assert.equal(text(update), "n=1");
+});
+
 test("errors, sync or async, show as text and don't break later runs", async () => {
-  const { ns, outputs, frontendUpdate } = kernel();
+  const { ns, outputs, changed } = kernel();
   const slider = ns.controls.slider({ value: 0 });
   await ns.controls.interact(async ({ n }) => {
     if (n === 0) throw new Error("zero");
@@ -568,25 +679,32 @@ test("errors, sync or async, show as text and don't break later runs", async () 
   // The first run's failure is the first output, not an update.
   assert.equal(outputs().at(-1)!.msgType, "display_data");
   assert.equal(text(outputs().at(-1)!), "Error: zero");
-  await frontendUpdate(slider.id, { value: 1 });
+  await changed(slider.id, { value: 1 });
   assert.equal(outputs().at(-1)!.msgType, "update_display_data");
   assert.equal(text(outputs().at(-1)!), "RangeError: one");
-  await frontendUpdate(slider.id, { value: 2 });
+  await changed(slider.id, { value: 2 });
   assert.equal(text(outputs().at(-1)!), "Error: plain");
-  await frontendUpdate(slider.id, { value: 3 });
+  await changed(slider.id, { value: 3 });
   assert.equal(text(outputs().at(-1)!), "fine");
 });
 
 test("close() stops reruns on change; rerun() still runs", async () => {
-  const { ns, outputs, frontendUpdate } = kernel();
+  const { ns, outputs, changed } = kernel();
   const slider = ns.controls.slider({ value: 0 });
   let calls = 0;
   const interaction = await ns.controls.interact(({ n }) => `${n}:${++calls}`, { n: slider });
-  await frontendUpdate(slider.id, { value: 1 });
+  await changed(slider.id, { value: 1 });
   assert.equal(calls, 2);
+  let offs = 0;
+  const off = slider.off.bind(slider);
+  slider.off = (...args: Parameters<typeof off>) => {
+    offs++;
+    return off(...args);
+  };
   interaction.close();
-  interaction.close(); // harmless twice
-  await frontendUpdate(slider.id, { value: 2 });
+  interaction.close(); // harmless twice: the listener is removed once
+  assert.equal(offs, 1);
+  await changed(slider.id, { value: 2 });
   assert.equal(calls, 2);
   assert.equal(text(outputs().at(-1)!), "1:2");
   assert.equal(slider.closed, false); // the controls stay open
