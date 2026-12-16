@@ -732,19 +732,27 @@ function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
   // don't share names. It draws at once when Plotly is loaded; otherwise it
   // adds the CDN script (or waits for one an earlier output added) and
   // draws when that loads. A frontend that re-creates script tags loads
-  // them without waiting, so the drawing can't be a second script.
+  // them without waiting, so the drawing can't be a second script. The
+  // integrity hash pins the file's content, and a failed load says so in
+  // the output instead of leaving it blank.
   const script = `(() => {
-  const draw = () => { const fig = ${json}; Plotly.newPlot(${JSON.stringify(id)}, fig.data, fig.layout); };
+  const el = document.getElementById(${JSON.stringify(id)});
+  const draw = () => { const fig = ${json}; Plotly.newPlot(el, fig.data, fig.layout); };
+  const fail = () => { el.textContent = "Couldn't load plotly.js from cdn.plot.ly."; };
   if (window.Plotly) return draw();
   let s = document.getElementById("plotly-loader");
+  if (s?.dataset.failed) return fail();
   if (!s) {
     s = document.createElement("script");
     s.id = "plotly-loader";
     s.src = "https://cdn.plot.ly/plotly-4.3.1.min.js";
-    s.charset = "utf-8";
+    s.integrity = "sha384-2dY9TdhIWbG8s33TJPPNN2Yo8Bn2ix8Ju4MmH3wjMYGsISIpKhitUz5QB1NO15i4";
+    s.crossOrigin = "anonymous";
+    s.addEventListener("error", () => { s.dataset.failed = "1"; });
     document.head.appendChild(s);
   }
   s.addEventListener("load", draw);
+  s.addEventListener("error", fail);
 })();`;
   return {
     "application/vnd.plotly.v1+json": figure,
