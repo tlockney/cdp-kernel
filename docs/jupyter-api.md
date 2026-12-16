@@ -43,6 +43,7 @@ at the end.
 | --- | --- |
 | [`jupyter.signal`](#stopping-on-interrupt-jupyter-signal) | An `AbortSignal` that an interrupt aborts, so a waiting cell can stop. cdp-kernel addition, not in `deno jupyter`. |
 | [`prompt()`, `confirm()`](#asking-for-input-prompt-and-confirm) | Globals, not members: ask for a line of input or a yes/no answer, and wait for it. |
+| `jupyter.controls` | Ready-made widget controls (`slider`, `dropdown`, `checkbox`, `color`, `text`) and `interact`: see [Ready-made controls](widgets.md#ready-made-controls). cdp-kernel addition, not in `deno jupyter`. |
 | `jupyter.comm`, `jupyter.widget` | Comms, and interactive [anywidget](https://anywidget.dev) widgets: see [Widgets and comms](widgets.md) and the [widget model](widgets-reference.md#widget-model). cdp-kernel addition, not in `deno jupyter`. |
 
 **Notebooks as programs**

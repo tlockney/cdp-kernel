@@ -58,6 +58,29 @@ class Session:
                 collected.append(got)
         raise TimeoutError(f"no idle after {msg_type}")
 
+    def send_shell_nowait(self, msg_type, content):
+        """Send a frontend shell message without waiting for the kernel's
+        answer; returns its msg_id."""
+        msg = self.kc.session.msg(msg_type, content)
+        self.kc.session.send(self.kc.shell_channel.socket, msg)
+        return msg["header"]["msg_id"]
+
+    def collect_iopub(self, done, timeout=TIMEOUT):
+        """Collect iopub messages (any parent, not status) until done(collected)
+        is true; for output a handler sends after the kernel went idle."""
+        collected = []
+        deadline = time.time() + timeout
+        while not done(collected):
+            if time.time() > deadline:
+                raise TimeoutError(f"iopub never reached the expected output: {collected}")
+            try:
+                got = self.kc.get_iopub_msg(timeout=0.1)
+            except Exception:
+                continue
+            if got["msg_type"] != "status":
+                collected.append(got)
+        return collected
+
     def run(self, code, allow_stdin=False, on_input=None, timeout=TIMEOUT):
         """Execute code; return (reply_content, [(msg_type, content), ...])."""
         msg_id = self.kc.execute(code, allow_stdin=allow_stdin)
@@ -1090,6 +1113,71 @@ def checks(runtime, workdir, offline):
         updates = [c for t, c in out if t == "comm_msg"]
         assert updates == [{"comm_id": model_id, "data": {"method": "update", "state": {"count": 6}, "buffer_paths": []}}], out
 
+    def controls_slider(s):
+        reply, out = s.run('globalThis.lr = jupyter.controls.slider({ label: "Rate", min: 0.0001, max: 1, scale: "log", value: 0.01 });\nlr')
+        assert reply["status"] == "ok", reply
+        opens = [c for t, c in out if t == "comm_open"]
+        assert opens and opens[0]["target_name"] == "jupyter.widget", out
+        state = opens[0]["data"]["state"]
+        assert state["_model_name"] == "AnyModel" and "cdpk-control" in state["_css"], state
+        assert {k: state[k] for k in ("label", "min", "max", "step", "scale", "value")} == {
+            "label": "Rate", "min": 0.0001, "max": 1, "step": None, "scale": "log", "value": 0.01}, state
+        model_id = opens[0]["comm_id"]
+        view = result_of(out)["application/vnd.jupyter.widget-view+json"]
+        assert view["model_id"] == model_id, view
+        s.send_shell("comm_msg", {"comm_id": model_id, "data": {"method": "update", "state": {"value": 0.5}, "buffer_paths": []}})
+        _, out = s.run('lr.get("value")')
+        assert strip_ansi(result_of(out)["text/plain"]) == "0.5", out
+        reply, out = s.run('jupyter.controls.slider({ min: 5, max: 1 })')
+        assert reply["status"] == "error" and reply["ename"] == "RangeError", reply
+
+    def controls_interact_updates_after_the_cell(s):
+        reply, out = s.run('globalThis.n = jupyter.controls.slider({ value: 1 });\n'
+                           'await jupyter.controls.interact(({ n }) => `n is ${n}`, { n });')
+        assert reply["status"] == "ok", reply
+        shown = [c for t, c in out if t == "display_data"]
+        assert len(shown) == 2, out
+        display_id = shown[1]["transient"]["display_id"]
+        assert strip_ansi(shown[1]["data"]["text/plain"]).strip("'\"") == "n is 1", shown
+        model_id = shown[0]["data"]["application/vnd.jupyter.widget-view+json"]["model_id"]
+        # The cell is over; the view's update reruns the function and
+        # replaces the output. The handler returns at once and the run goes
+        # on in the background, so the update can come after the kernel
+        # went idle: collect it by its display id.
+        def update_msg(model_id, value):
+            return {"comm_id": model_id, "data": {"method": "update", "state": {"value": value}, "buffer_paths": []}}
+
+        s.send_shell_nowait("comm_msg", update_msg(model_id, 7))
+        msgs = s.collect_iopub(lambda got: any(m["msg_type"] == "update_display_data" for m in got))
+        updates = [m for m in msgs if m["msg_type"] == "update_display_data"]
+        assert len(updates) == 1, msgs
+        assert updates[0]["content"]["transient"]["display_id"] == display_id, updates
+        assert strip_ansi(updates[0]["content"]["data"]["text/plain"]).strip("'\"") == "n is 7", updates
+
+    def controls_interact_coalesces_changes(s):
+        # The kernel handles one shell message at a time. If the comm handler
+        # waited for each run, five quick changes would make five slow runs.
+        reply, out = s.run('globalThis.runs = 0;\n'
+                           'globalThis.n = jupyter.controls.slider({ value: 0, max: 10 });\n'
+                           'await jupyter.controls.interact(async ({ n }) => {\n'
+                           '  globalThis.runs++;\n'
+                           '  await new Promise((resolve) => setTimeout(resolve, 300));\n'
+                           '  return `n is ${n}`;\n'
+                           '}, { n });')
+        assert reply["status"] == "ok", reply
+        model_id = [c for t, c in out if t == "display_data"][0]["data"]["application/vnd.jupyter.widget-view+json"]["model_id"]
+        for value in range(1, 6):
+            s.send_shell_nowait("comm_msg", {"comm_id": model_id, "data": {"method": "update", "state": {"value": value}, "buffer_paths": []}})
+        msgs = s.collect_iopub(lambda got: any(
+            m["msg_type"] == "update_display_data" and strip_ansi(m["content"]["data"]["text/plain"]).strip("'\"") == "n is 5"
+            for m in got))
+        texts = [strip_ansi(m["content"]["data"]["text/plain"]).strip("'\"") for m in msgs if m["msg_type"] == "update_display_data"]
+        assert texts[-1] == "n is 5", texts
+        _, out = s.run("globalThis.runs")
+        runs = int(strip_ansi(result_of(out)["text/plain"]))
+        # One run for the cell, so 6 would mean nothing coalesced.
+        assert runs < 6, f"{runs} runs for 5 changes: {texts}"
+
     def comm_handler_error_is_reported(s):
         s.run('jupyter.comm.registerTarget("boom", () => { throw new Error("kaboom"); })')
         _, msgs = s.send_shell("comm_open", {"comm_id": "boom-1", "target_name": "boom", "data": {}})
@@ -1171,7 +1259,7 @@ def checks(runtime, workdir, offline):
         complete, typed_complete, is_complete, inspect_tooltips, inspect_runs_nothing, history_tail, kernelspec_debugger,
         comm_kernel_open_and_info, comm_frontend_msg_reaches_kernel, comm_frontend_open_echoes,
         comm_unknown_target_is_closed, comm_frontend_close, comm_on_subshell_while_cell_awaits,
-        widget_roundtrip, comm_handler_error_is_reported, silent_publishes_only_status, control_status_and_shell_interrupt,
+        widget_roundtrip, controls_slider, controls_interact_updates_after_the_cell, controls_interact_coalesces_changes, comm_handler_error_is_reported, silent_publishes_only_status, control_status_and_shell_interrupt,
         stop_on_error, stop_on_error_dropped_message, user_expressions,
     ]
     if runtime == "celld":
