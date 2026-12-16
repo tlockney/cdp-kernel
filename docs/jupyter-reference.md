@@ -506,10 +506,6 @@ Ready-made [widget](widgets-reference.md#widget-model) controls (`slider`,
 function and replaces its output as the controls change. Their methods
 are in the `Controls` section below.
 
-> [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release.
-
 **Availability**: Wherever `jupyter.widget` does; the frontend needs the [anywidget](https://anywidget.dev) extension.
 
 ```ts cell
@@ -760,10 +756,6 @@ Ready-made [widget](widgets-reference.md#widget-model) controls and
 (or ending the cell with it) shows it.
 
 Methods of [`jupyter.controls`](#jupyter-controls), beside the namespace itself.
-
-> [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release.
 
 ### `jupyter.controls.slider(options?)`
 

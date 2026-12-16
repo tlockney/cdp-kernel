@@ -124,7 +124,7 @@ reference](widgets-reference.md).`,
         file: CONTROLS,
         prefix: "jupyter.controls.",
         heading: "Controls",
-        intro: "Methods of [`jupyter.controls`](#jupyter-controls), beside the namespace itself.\n\n> [!NOTE]\n> **Unreleased.** Available only from a build of `main` (HEAD), not in\n> the latest release.",
+        intro: "Methods of [`jupyter.controls`](#jupyter-controls), beside the namespace itself.",
       },
       {
         iface: "Host",

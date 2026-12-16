@@ -428,10 +428,6 @@ export interface JupyterNamespace {
    * function and replaces its output as the controls change. Their methods
    * are in the `Controls` section below.
    *
-   * > [!NOTE]
-   * > **Unreleased.** Available only from a build of `main` (HEAD), not in
-   * > the latest release.
-   *
    * @availability Wherever `jupyter.widget` does; the frontend needs the
    *   [anywidget](https://anywidget.dev) extension.
    * @example
