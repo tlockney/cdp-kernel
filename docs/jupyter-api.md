@@ -168,6 +168,10 @@ frontends render SVG output as an image, which requires it.
 
 #### Math (TeX)
 
+> [!NOTE]
+> **Unreleased.** Available only from a build of `main` (HEAD), not in
+> the latest release.
+
 `jupyter.tex` displays math written in TeX. It takes a template literal or
 a plain call with one string, and interpolated values are inserted as is,
 without escaping. The template's raw text is used, so write `\frac` with
@@ -362,11 +366,15 @@ For type checking, see [Editor types](editor-types.md): only
 
 ### Display math from a symbolic library
 
+> [!NOTE]
+> **Unreleased.** Available only from a build of `main` (HEAD), not in
+> the latest release.
+
 A symbolic library such as [nerdamer](https://nerdamer.com) returns
 expression objects that have a `toTeX()` method. Give their class a
 `[Symbol.for("Jupyter.display")]` method (see
 [Custom display for your own classes](#custom-display-for-your-own-classes))
-that returns the bundle from `jupyter.tex`, and an expression shows as
+that returns the same bundle `jupyter.tex` makes, and an expression shows as
 math wherever it is a cell's result. The nerdamer 2.1 bundle has calculus
 built in; `nerdamer.diff` needs no extra import. This `ts` block is not run
 in the notebook, which doesn't install nerdamer:
