@@ -1,5 +1,11 @@
 # workerd and celld
 
+> [!WARNING]
+> **Deprecated.** The celld target is deprecated and will be removed
+> ([#584](https://github.com/tlockney/cdp-kernel/issues/584)): celld has
+> been archived upstream. Use workerd, which also serves a Workers project
+> ([Workers projects](runtimes.md#workers-projects)).
+
 [workerd](https://github.com/cloudflare/workerd) is the runtime behind
 Cloudflare Workers, and [celld](https://github.com/denoland/celld) runs
 Workers and Durable Objects on your own storage. Both run V8, but neither
@@ -208,6 +214,12 @@ kernel finds the workerd that Miniflare started among its own child
 processes and registers it with the helper.
 
 ### celld
+
+> [!WARNING]
+> **Deprecated.** celld has been archived upstream. Use workerd
+> (`cdp-kernel install --runtime workerd`) instead; the celld target
+> will be removed in a future release
+> ([#584](https://github.com/tlockney/cdp-kernel/issues/584)).
 
 celld runs the same driver, with three differences from workerd that
 shape `src/celld-target.ts`:

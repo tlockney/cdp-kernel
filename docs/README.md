@@ -1,7 +1,7 @@
 # cdp-kernel documentation
 
 cdp-kernel lets you write TypeScript and JavaScript in Jupyter notebooks
-and run them on Node, Deno, Bun, workerd or celld. These docs are grouped
+and run them on Node, Deno, Bun or workerd. These docs are grouped
 by how much you already know. Each page shows its level under the title.
 
 ## New to notebooks
@@ -26,7 +26,7 @@ Guides for day-to-day use, once you've run a first notebook.
   SVG, images, charts, tables), custom display, `prompt` and `confirm`,
   and running notebooks written for Deno.
 - [Choosing a runtime](runtimes.md): what differs between the runtimes,
-  and Workers and celld projects.
+  and Workers projects.
 - [Widgets and comms](widgets.md): interactive [anywidget](https://github.com/manzt/anywidget)-style widgets and
   the comm API.
 - [Debugger](debugger.md): breakpoints and stepping in JupyterLab on Node

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // cdp-kernel CLI.
-//   cdp-kernel install [--runtime node|deno|bun|workerd|celld] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
+//   cdp-kernel install [--runtime node|deno|bun|workerd|celld (deprecated)] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
 //   cdp-kernel kernel --runtime node|deno|bun|workerd|celld [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... --conn CONNECTION_FILE
 //   cdp-kernel list
 //   cdp-kernel uninstall [NAME...] [--name NAME] [--all]
@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { CELLD_DEPRECATION } from "./celld-target.ts";
 import { Kernel, parseConnectionInfo } from "./kernel.ts";
 import type { RuntimeName } from "./target.ts";
 import { isTypeStripperName, type TypeStripperName } from "./transform.ts";
@@ -116,6 +117,7 @@ function install(
   };
   writeFileSync(join(dir, "kernel.json"), JSON.stringify(spec, null, 2) + "\n");
   console.log(`installed kernelspec ${name} -> ${dir}`);
+  if (runtime === "celld") console.error(`cdp-kernel: ${CELLD_DEPRECATION}`);
   const program = basename(process.execPath);
   if (exec !== process.execPath) {
     console.log(`runs ${program} via ${exec} (--pin to use ${process.execPath})`);
@@ -228,7 +230,7 @@ function uninstall(names: string[], all: boolean): void {
 }
 
 const USAGE =
-  "usage: cdp-kernel install [--runtime node|deno|bun|workerd|celld] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd|celld --conn FILE | version";
+  "usage: cdp-kernel install [--runtime node|deno|bun|workerd|celld (deprecated)] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd|celld (deprecated) --conn FILE | version";
 
 /** The command line, or exit 2 with the usage when it doesn't parse (an unknown option, a missing value). */
 function parseCommandLine() {
@@ -264,7 +266,7 @@ if (values.help || positionals[0] === "help") {
 
 const runtime = values.runtime;
 if (!isRuntime(runtime)) {
-  console.error(`unknown runtime ${runtime}; expected node, deno, bun, workerd or celld`);
+  console.error(`unknown runtime ${runtime}; expected node, deno, bun, workerd or celld (deprecated)`);
   process.exit(2);
 }
 

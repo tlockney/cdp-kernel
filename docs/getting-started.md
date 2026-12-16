@@ -72,9 +72,10 @@ jupyter kernelspec list      # what Jupyter sees
 ganymede kernelspec list     # what Ganymede sees
 ```
 
-To run notebooks on Deno, Bun, workerd (Cloudflare's runtime for Workers)
-or celld (which runs Workers on your own storage) instead, install a kernel
-for each (`--runtime deno` and so on). [Install](install.md) covers those,
+To run notebooks on Deno, Bun or workerd (Cloudflare's runtime for Workers)
+instead, install a kernel for each (`--runtime deno` and so on). A celld
+kernel (`--runtime celld`) still installs, but celld is deprecated: use
+workerd. [Install](install.md) covers those,
 installing from JSR with Deno, and what each runtime needs. Linux and macOS
 are supported; Windows isn't yet.
 
@@ -278,8 +279,8 @@ frontend can also ask the kernel for them as you type
   in place, and custom display for your own classes.
 - [Writing notebooks](notebooks.md): imports, pinning package versions
   with a lockfile, and Deno projects.
-- [Choosing a runtime](runtimes.md): when to use Bun, workerd or celld,
-  and how they differ.
+- [Choosing a runtime](runtimes.md): when to use Bun or workerd (and
+  why celld is deprecated), and how they differ.
 - [Debugger](debugger.md): breakpoints in JupyterLab on Node and Deno.
 - [Widgets and comms](widgets.md): interactive output.
 - [Known gaps](known-gaps.md): what doesn't work yet.

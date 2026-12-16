@@ -28,7 +28,7 @@ function externalHref(href: string, page: string): string | undefined {
 
 export default defineConfig({
   title: "cdp-kernel",
-  description: "Deno's Jupyter kernel, extracted to run notebooks on Node, Deno, Bun, workerd and celld.",
+  description: "Deno's Jupyter kernel, extracted to run notebooks on Node, Deno, Bun and workerd.",
   base: "/docs/",
   cleanUrls: true,
   rewrites: { "README.md": "index.md" },

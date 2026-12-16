@@ -139,7 +139,7 @@ without configuration: the cell transform compiles them to plain
 JavaScript. `experimentalDecorators: true` selects TypeScript's legacy
 decorators instead.
 
-For Workers and celld projects, see [Choosing a runtime](runtimes.md#workers-projects).
+For Workers projects, see [Choosing a runtime](runtimes.md#workers-projects).
 
 ## Interrupt
 

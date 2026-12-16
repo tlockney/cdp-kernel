@@ -15,7 +15,7 @@ page covers what differs.
 | `cdp-node-deno` | Node with a `Deno` namespace | Running a notebook written for Deno on Node. |
 | `cdp-bun` | Bun | Bun's APIs and its fast package installs. |
 | `cdp-workerd` | workerd | Trying Cloudflare Workers code and a Workers project's bindings. |
-| `cdp-celld` | celld | Workers and Durable Objects on celld, with a project's bindings. |
+| `cdp-celld` | celld | Deprecated: use `cdp-workerd`. Workers and Durable Objects on celld, with a project's bindings. |
 | none: an npm export | A browser | Running cells in a page, with no server or Jupyter install ([The browser](integration-browser.md)). |
 
 | | Node, Deno | Bun | workerd, celld |
@@ -124,6 +124,20 @@ bundled with esbuild, not wrangler's build, so custom `build` commands,
 `alias` and module `rules` aren't applied.
 
 ## celld
+
+> [!WARNING]
+> **Deprecated.** celld has been archived upstream, and the celld target
+> will be removed in a future release
+> ([#584](https://github.com/tlockney/cdp-kernel/issues/584)). Use
+> [workerd](#workerd) instead: `cdp-kernel install --runtime workerd`
+> runs Workers and Durable Objects, and a Workers project's bindings
+> through its wrangler config ([Workers projects](#workers-projects)).
+> `cdp-celld` kernels keep working until then. Installing one and its
+> first cell print a deprecation warning.
+
+> [!NOTE]
+> **Unreleased.** The install and first-cell warnings are available only
+> from a build of `main` (HEAD), not in the latest release.
 
 [celld](https://github.com/denoland/celld) runs Workers and Durable
 Objects on your own storage. Cells behave as on workerd.
