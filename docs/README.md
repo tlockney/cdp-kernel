@@ -1,7 +1,7 @@
 # cdp-kernel documentation
 
 cdp-kernel lets you write TypeScript and JavaScript in Jupyter notebooks
-and run them on Node, Deno, Bun, workerd or celld. These docs are grouped
+and run them on Node, Deno, Bun or workerd. These docs are grouped
 by how much you already know. Each page shows its level under the title.
 
 ## New to notebooks

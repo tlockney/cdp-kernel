@@ -670,6 +670,21 @@ def checks(runtime, workdir, offline):
         reply, out = s.run("1 + 1")
         assert reply["status"] == "ok", reply
         assert "env has COUNTER, DB, GREETING, KV; worker is its default export" in text_of(out), out
+        if runtime == "celld-project":
+            # The deprecation warning (#583) comes in that same first cell.
+            assert "celld runtime is deprecated" in text_of(out, "stream"), out
+            assert "cdp-kernel install --runtime workerd" in text_of(out, "stream"), out
+        _, again = s.run("2 + 2")
+        assert text_of(again) == "", again
+
+    def celld_deprecation_warns_once(s):
+        # The celld target is deprecated (#583): the first cell says so on
+        # stderr, once.
+        reply, out = s.run("1 + 1")
+        assert reply["status"] == "ok", reply
+        err = "".join(c.get("text", "") for t, c in out if t == "stream" and c.get("name") == "stderr")
+        assert "celld runtime is deprecated" in err and "workerd" in err, out
+        assert "cdp-kernel install --runtime workerd" in err, out
         _, again = s.run("2 + 2")
         assert text_of(again) == "", again
 
@@ -1152,6 +1167,9 @@ def checks(runtime, workdir, offline):
         widget_roundtrip, comm_handler_error_is_reported, silent_publishes_only_status, control_status_and_shell_interrupt,
         stop_on_error, stop_on_error_dropped_message, user_expressions,
     ]
+    if runtime == "celld":
+        # The warning is in the first cell, so this runs before any other.
+        tests.insert(1, celld_deprecation_warns_once)
     if runtime in ("workerd", "celld"):
         # A request can't block on stdin, and workerd has no cwd of its own.
         tests = [t for t in tests if t not in (prompt_stdin, import_meta)]

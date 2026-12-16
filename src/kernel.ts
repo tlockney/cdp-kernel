@@ -10,7 +10,7 @@ import { type RuntimeName, Target } from "./target.ts";
 import { BunTarget } from "./bun-target.ts";
 import { Debugger } from "./debugger.ts";
 import { WorkerdTarget } from "./workerd-target.ts";
-import { launchCelld } from "./celld-target.ts";
+import { CELLD_DEPRECATION, launchCelld } from "./celld-target.ts";
 import type { TypeStripper, TypeStripperName } from "./transform.ts";
 import { type DenoProject, loadDenoProject } from "./deno-config.ts";
 import { LanguageService, type WorkerOptions } from "./language-service.ts";
@@ -177,6 +177,12 @@ export class Kernel {
         warning = `${reason}; running without the project config`;
         log(warning);
       }
+    }
+    // The celld target is deprecated (#583). Deno and celld are exclusive,
+    // but don't replace a warning another branch set.
+    if (runtime === "celld") {
+      warning ??= CELLD_DEPRECATION;
+      log(CELLD_DEPRECATION);
     }
     const denoCompat = options.denoCompat ?? false;
     const usage = new UsageMeter();

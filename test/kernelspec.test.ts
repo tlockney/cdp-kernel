@@ -279,3 +279,20 @@ test("install names a version manager's shim, and --pin the exact node", (t) => 
   assert.equal(r.argv[0], node);
   assert.match(r.out, /\(pinned\)/);
 });
+
+test("install --runtime celld still installs, and warns that celld is deprecated in favor of workerd (#583)", (t) => {
+  const dir = dataDir(t);
+  const r = cli(dir, "install", "--runtime", "celld");
+  assert.equal(r.status, 0, r.stderr);
+  const spec = JSON.parse(readFileSync(join(dir, "kernels", "cdp-celld", "kernel.json"), "utf8"));
+  assert.equal(spec.metadata.runtime, "celld");
+  assert.match(r.stderr, /deprecated/);
+  assert.match(r.stderr, /workerd/);
+  assert.match(r.stderr, /cdp-kernel install --runtime workerd/);
+  assert.doesNotMatch(r.stdout, /deprecated/);
+  // Other runtimes say nothing of the kind.
+  const w = cli(dir, "install", "--runtime", "workerd");
+  assert.equal(w.status, 0, w.stderr);
+  assert.doesNotMatch(w.stderr, /deprecated/);
+  assert.doesNotMatch(w.stdout, /deprecated/);
+});

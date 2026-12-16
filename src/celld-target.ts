@@ -13,6 +13,8 @@
 // notebook), its bindings come along: the generated config copies them, and
 // lives in the project's .celld/cdp-kernel, so state stays beside, not in,
 // `celld dev`'s own.
+// The target is deprecated (#583): celld is archived upstream, and workerd
+// covers what it did.
 
 import process from "node:process";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -107,6 +109,15 @@ export async function bundleDriver(runtime: string, projectMain?: string, define
   });
   return result.outputFiles[0].text;
 }
+
+/**
+ * What `install --runtime celld` and a celld kernel's first cell say (#583).
+ * Names workerd and the command that installs its kernel.
+ */
+export const CELLD_DEPRECATION =
+  "the celld runtime is deprecated and will be removed in a future release: celld has been archived, " +
+  "and workerd runs Workers and Durable Objects, with a Workers project's bindings. " +
+  "Install a workerd kernel with: cdp-kernel install --runtime workerd";
 
 /** A free loopback port: celld dev needs a number, and rejects 0. */
 export function freePort(): Promise<number> {

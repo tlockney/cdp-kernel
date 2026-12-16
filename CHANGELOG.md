@@ -6,6 +6,13 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- The celld target is deprecated, because celld has been archived
+  upstream. Use workerd (`cdp-kernel install --runtime workerd`), which
+  runs Workers and Durable Objects and a Workers project's bindings.
+  `cdp-kernel install --runtime celld` and a `cdp-celld` kernel's first
+  cell now warn on stderr; celld otherwise works as before. Removal is
+  planned ([#584](https://github.com/tlockney/cdp-kernel/issues/584))
+  ([#583](https://github.com/tlockney/cdp-kernel/issues/583)).
 - An `interrupt_request` that arrives while no cell is running (a comm
   handler is running, or between two cells) now aborts the `execute_request`s
   queued on the main shell, as an interrupted cell does with `stop_on_error`:
