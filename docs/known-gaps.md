@@ -9,11 +9,17 @@
   covered: layout boxes (`HBox`, `VBox`), the `Output` widget, `Button`,
   date and file pickers, `jslink`, `interactive_output`, and `Layout` and
   `Style` objects. Write those as a [`jupyter.widget`](widgets.md).
+  `interact` also differs from ipywidgets':
+  - it takes controls you made, not abbreviations that build widgets
+    (`interact(f, x=10)`, `x=(0, 10)`, `x=['a', 'b']`);
+  - there is no `interact_manual` and no `continuous_update=False`: every
+    change reruns the function (changes that arrive while it runs are
+    coalesced into one more run);
+  - there is no `fixed`: leave a value out of the controls and close over it.
 
-> [!NOTE]
-> **Unreleased.** `jupyter.controls` is available only from a build of
-> `main` (HEAD), not in the latest release.
-
+  > [!NOTE]
+  > **Unreleased.** `jupyter.controls` is available only from a build of
+  > `main` (HEAD), not in the latest release.
 - Typed completion and inspection
   ([Inspection and completion](notebooks.md#inspection-completion-and-history))
   have limits:

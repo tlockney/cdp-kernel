@@ -119,6 +119,20 @@ test("dropdown: strings, { label, value } objects with JSON values, default and 
   bad({ options: [{ label: "x", value: undefined }] }, TypeError, /JSON/);
 });
 
+test("dropdown: option values are a JSON copy, so changing the caller's object later changes nothing", () => {
+  const { sent, controls } = harness();
+  const shape = { k: [1, 2] };
+  const dropdown = controls.dropdown({ options: [{ label: "S", value: shape }, { label: "T", value: 2 }] as never });
+  shape.k.push(3);
+  (shape as Record<string, unknown>).extra = true;
+  assert.deepEqual(dropdown.get("value"), { k: [1, 2] });
+  assert.deepEqual((openState(sent).options as { value: unknown }[])[0].value, { k: [1, 2] });
+  // The chosen default is a copy too.
+  const chosen = controls.dropdown({ options: [{ label: "S", value: shape }], value: shape as never });
+  shape.k.length = 0;
+  assert.deepEqual(chosen.get("value"), { k: [1, 2, 3], extra: true });
+});
+
 test("checkbox, color and text defaults and validation", () => {
   const { sent, controls } = harness();
   assert.equal(controls.checkbox().get("value"), false);
@@ -388,11 +402,28 @@ test("dropdown view: choosing sends the option's value, model changes select it"
   assert.equal(model.saves, 1);
   model.fromKernel({ value: 1 });
   assert.equal(select.selectedIndex, 0);
+  hiddenFollowsLabel(el, model);
   model.fromKernel({ options: [{ label: "C", value: 9 }, { label: "A", value: 1 }] });
   assert.deepEqual(select.children.map((o) => o.textContent), ["C", "A"]);
   assert.equal(select.selectedIndex, 1);
   (cleanup as () => void)();
   assert.equal(model.listenerCount, 0);
+});
+
+test("dropdown view: plain string options set later work as they do at creation", async () => {
+  const { model, el } = await mount("dropdown", { options: ["a", "b"] });
+  const select = el.find("select");
+  model.fromKernel({ options: ["x", "y", "z"], value: "y" });
+  assert.deepEqual(select.children.map((o) => o.textContent), ["x", "y", "z"]);
+  assert.equal(select.selectedIndex, 1);
+  select.selectedIndex = 2;
+  select.fire("change");
+  assert.deepEqual(model.sets, [["value", "z"]]);
+  assert.equal(model.saves, 1);
+  // Mixed with { label, value } items.
+  model.fromKernel({ options: ["x", { label: "Why", value: 2 }], value: 2 });
+  assert.deepEqual(select.children.map((o) => o.textContent), ["x", "Why"]);
+  assert.equal(select.selectedIndex, 1);
 });
 
 test("dropdown view: values equal whatever the key order", async () => {
@@ -413,8 +444,20 @@ test("dropdown view: values equal whatever the key order", async () => {
   assert.equal(model.saves, 0);
 });
 
+/** The label text is hidden exactly when it is empty, in every control's view. */
+function hiddenFollowsLabel(el: FakeElement, model: FakeModel) {
+  const label = el.byClass("cdpk-label");
+  model.fromKernel({ label: "Shown" });
+  assert.equal(label.textContent, "Shown");
+  assert.equal(label.hidden, false);
+  model.fromKernel({ label: "" });
+  assert.equal(label.hidden, true);
+  model.fromKernel({ label: "Again" });
+  assert.equal(label.hidden, false);
+}
+
 test("checkbox view", async () => {
-  const { model, el } = await mount("checkbox", { label: "On", value: true });
+  const { model, el, cleanup } = await mount("checkbox", { label: "On", value: true });
   const input = el.find("input", "checkbox");
   assert.equal(input.checked, true);
   input.checked = false;
@@ -423,10 +466,13 @@ test("checkbox view", async () => {
   assert.equal(model.saves, 1);
   model.fromKernel({ value: true });
   assert.equal(input.checked, true);
+  hiddenFollowsLabel(el, model);
+  (cleanup as () => void)();
+  assert.equal(model.listenerCount, 0);
 });
 
 test("color view", async () => {
-  const { model, el } = await mount("color", { value: "#3366cc" });
+  const { model, el, cleanup } = await mount("color", { value: "#3366cc" });
   const input = el.find("input", "color");
   assert.equal(input.value, "#3366cc");
   input.value = "#ff0000";
@@ -436,6 +482,9 @@ test("color view", async () => {
   model.fromKernel({ value: "#00ff00" });
   assert.equal(input.value, "#00ff00");
   assert.equal(el.byClass("cdpk-readout").textContent, "#00ff00");
+  hiddenFollowsLabel(el, model);
+  (cleanup as () => void)();
+  assert.equal(model.listenerCount, 0);
 });
 
 test("text view: syncs on change and Enter, and on every key when continuous", async () => {
@@ -456,6 +505,9 @@ test("text view: syncs on change and Enter, and on every key when continuous", a
   assert.equal(quiet.model.saves, 2);
   quiet.model.fromKernel({ value: "kernel" });
   assert.equal(input.value, "kernel");
+  hiddenFollowsLabel(quiet.el, quiet.model);
+  (quiet.cleanup as () => void)();
+  assert.equal(quiet.model.listenerCount, 0);
 
   const live = await mount("text", { continuous: true });
   const liveInput = live.el.find("input", "text");
@@ -464,6 +516,17 @@ test("text view: syncs on change and Enter, and on every key when continuous", a
   liveInput.value = "hi";
   liveInput.fire("input");
   assert.deepEqual(live.model.sets, [["value", "h"], ["value", "hi"]]);
+});
+
+test("text view: the Enter that confirms an IME composition doesn't send", async () => {
+  const { model, el } = await mount("text", {});
+  const input = el.find("input", "text");
+  input.value = "ni";
+  input.fire("keydown", { key: "Enter", isComposing: true });
+  assert.deepEqual(model.sets, []);
+  assert.equal(model.saves, 0);
+  input.fire("keydown", { key: "Enter", isComposing: false });
+  assert.deepEqual(model.sets, [["value", "ni"]]);
 });
 
 test("text view: Enter then change with the same value sends once", async () => {
@@ -718,4 +781,11 @@ test("interact checks its arguments", async () => {
   await assert.rejects(ns.controls.interact(1 as never, {}), { name: "TypeError", message: /function/ });
   await assert.rejects(ns.controls.interact(() => 1, null as never), TypeError);
   await assert.rejects(ns.controls.interact(() => 1, { x: 3 } as never), { name: "TypeError", message: /controls\.x is not a widget/ });
+  // An object missing just one of get, on or off is not a widget either.
+  const real = ns.controls.slider();
+  for (const missing of ["get", "on", "off"] as const) {
+    const almost = { get: real.get.bind(real), on: real.on.bind(real), off: real.off.bind(real) } as Record<string, unknown>;
+    delete almost[missing];
+    await assert.rejects(ns.controls.interact(() => 1, { x: almost } as never), { name: "TypeError", message: /controls\.x is not a widget/ }, missing);
+  }
 });

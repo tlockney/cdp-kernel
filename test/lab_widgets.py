@@ -127,12 +127,63 @@ VARIABLES_TEXT = """() => document.querySelector(".jp-DebuggerVariables")?.inner
 INTERACT = """const rate = jupyter.controls.slider({ label: "Rate", min: 0, max: 10, value: 1 });
 await jupyter.controls.interact(({ rate }) => `rate is ${rate}`, { rate });"""
 
-# Moves the slider in the last cell as a user's drag would: set the input's
-# value and fire its input event.
-MOVE_SLIDER = """(value) => {
-  const input = window.__nb.content.widgets[6].node.querySelector(".cdpk-slider input[type=range]");
+# Moves the slider in a cell as a user's drag would: set the input's value
+# and fire its input event.
+MOVE_SLIDER = """([index, value]) => {
+  const input = window.__nb.content.widgets[index].node.querySelector(".cdpk-slider input[type=range]");
   input.value = String(value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
+}"""
+
+# All five controls in one cell, and a later cell that reads them from the
+# kernel: what the views sent shows in the kernel's own get("value").
+ALL_CONTROLS = """const all = {
+  slider: jupyter.controls.slider({ label: "S", min: 0, max: 10, value: 1 }),
+  dropdown: jupyter.controls.dropdown({ label: "D", options: ["a", "b", "c"] }),
+  checkbox: jupyter.controls.checkbox({ label: "C", value: false }),
+  color: jupyter.controls.color({ label: "K", value: "#000000" }),
+  text: jupyter.controls.text({ label: "T", value: "" }),
+};
+for (const control of Object.values(all)) await jupyter.display(control);"""
+
+READ_ALL_CONTROLS = """console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([name, c]) => [name, c.get("value")]))))"""
+
+# One real interaction per control, as a person's would reach the view: the
+# slider's and the color's input event, the dropdown's and the checkbox's
+# change event after choosing/clicking, and the text field typed into with
+# Enter pressed (through Playwright, in `check`).
+INTERACT_CONTROLS = """([index, which]) => {
+  const root = window.__nb.content.widgets[index].node;
+  const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+  if (which === "slider") {
+    const input = root.querySelector(".cdpk-slider input[type=range]");
+    input.value = "4";
+    fire(input, "input");
+  } else if (which === "dropdown") {
+    const select = root.querySelector(".cdpk-dropdown select");
+    select.selectedIndex = 2;
+    fire(select, "change");
+  } else if (which === "checkbox") {
+    root.querySelector(".cdpk-checkbox input[type=checkbox]").click();
+  } else if (which === "color") {
+    const input = root.querySelector(".cdpk-color input[type=color]");
+    input.value = "#ff8800";
+    fire(input, "input");
+    fire(input, "change");
+  }
+}"""
+
+# What each control's view rendered, by control.
+RENDERED = """(index) => {
+  const root = window.__nb.content.widgets[index].node;
+  const has = (selector) => Boolean(root.querySelector(selector));
+  return JSON.stringify({
+    slider: has(".cdpk-slider input[type=range]"),
+    dropdown: has(".cdpk-dropdown select") && root.querySelectorAll(".cdpk-dropdown option").length === 3,
+    checkbox: has(".cdpk-checkbox input[type=checkbox]"),
+    color: has(".cdpk-color input[type=color]"),
+    text: has(".cdpk-text input[type=text]"),
+  });
 }"""
 
 BUTTON_TEXT = """() => document.querySelector("button.cdpk-counter")?.textContent ?? null"""
@@ -194,15 +245,22 @@ def check(runtime, port):
                    stdout=subprocess.DEVNULL)
     kernel_name = f"cdp-{runtime}"
 
-    nb = new_notebook(cells=[
-        new_code_cell("const counter = jupyter.widget({\n  esm: " + json.dumps(ESM) + ",\n  state: { count: 0 },\n});\ncounter"),
-        new_code_cell('counter.get("count")'),
-        new_code_cell('counter.set("count", 10)'),
-        new_code_cell("function add(a, b) { return a + b }"),
-        new_code_cell("add("),
-        new_code_cell("const first: number = 20;\nconst second = first + 1;\nsecond * 2"),
-        new_code_cell(INTERACT),
-    ])
+    sources = {
+        "counter": "const counter = jupyter.widget({\n  esm: " + json.dumps(ESM) + ",\n  state: { count: 0 },\n});\ncounter",
+        "get_count": 'counter.get("count")',
+        "set_count": 'counter.set("count", 10)',
+        "add": "function add(a, b) { return a + b }",
+        "add_partial": "add(",
+        "typed": "const first: number = 20;\nconst second = first + 1;\nsecond * 2",
+        "interact": INTERACT,
+        "all_controls": ALL_CONTROLS,
+        "read_controls": READ_ALL_CONTROLS,
+    }
+    cells = [new_code_cell(source) for source in sources.values()]
+    # Cells are looked up by name, never by position, so cells added anywhere
+    # in the list can't move the ones used below.
+    cell = {name: list(sources).index(name) for name in sources}
+    nb = new_notebook(cells=cells)
     nb.metadata["kernelspec"] = {"name": kernel_name, "display_name": kernel_name, "language": "typescript"}
     nbformat.write(nb, work / "counter.ipynb")
 
@@ -235,7 +293,7 @@ def check(runtime, port):
                         print("CONSOLE", line[:300])
                 raise
 
-            run_cell(page, 0)
+            run_cell(page, cell["counter"])
             print("rendered:", button_is(page, "count is 0") and page.evaluate(BUTTON_TEXT))
 
             # Real clicks on the rendered view: the frontend model changes and
@@ -251,38 +309,79 @@ def check(runtime, port):
             got = None
             for attempt in range(5):
                 time.sleep(1.0)
-                run_cell(page, 1)
-                got = page.evaluate(CELL_OUTPUT, 1).split(":")[-1].strip()
+                run_cell(page, cell["get_count"])
+                got = page.evaluate(CELL_OUTPUT, cell["get_count"]).split(":")[-1].strip()
                 print(f"kernel counter.get('count') attempt {attempt + 1} ->", got)
                 if got == "3":
                     break
             assert got == "3", got
 
             # The kernel changes the model; the view follows.
-            run_cell(page, 2)
+            run_cell(page, cell["set_count"])
             button_is(page, "count is 10")
             print("after kernel set(10):", page.evaluate(BUTTON_TEXT))
 
             # A ready-made slider renders, and moving it reruns the interact
             # output in place.
-            run_cell(page, 6)
-            wait_until(page, "() => Boolean(window.__nb.content.widgets[6].node.querySelector('.cdpk-slider input[type=range]'))",
+            run_cell(page, cell["interact"])
+            ic = cell["interact"]
+            wait_until(page, f"() => Boolean(window.__nb.content.widgets[{ic}].node.querySelector('.cdpk-slider input[type=range]'))",
                        what="the slider to render")
-            wait_until(page, "() => window.__nb.content.widgets[6].outputArea.node.innerText.includes('rate is 1')",
+            wait_until(page, f"() => window.__nb.content.widgets[{ic}].outputArea.node.innerText.includes('rate is 1')",
                        what="the interact output")
-            assert "Rate" in page.evaluate(CELL_OUTPUT, 6), page.evaluate(CELL_OUTPUT, 6)
-            page.evaluate(MOVE_SLIDER, 7)
-            wait_until(page, "() => window.__nb.content.widgets[6].outputArea.node.innerText.includes('rate is 7')",
+            assert "Rate" in page.evaluate(CELL_OUTPUT, ic), page.evaluate(CELL_OUTPUT, ic)
+            page.evaluate(MOVE_SLIDER, [ic, 7])
+            wait_until(page, f"() => window.__nb.content.widgets[{ic}].outputArea.node.innerText.includes('rate is 7')",
                        what="the interact output to follow the slider")
-            assert "rate is 1" not in page.evaluate(CELL_OUTPUT, 6), page.evaluate(CELL_OUTPUT, 6)
-            print("interact:", page.evaluate(CELL_OUTPUT, 6).replace("\n", " | "))
+            assert "rate is 1" not in page.evaluate(CELL_OUTPUT, ic), page.evaluate(CELL_OUTPUT, ic)
+            print("interact:", page.evaluate(CELL_OUTPUT, ic).replace("\n", " | "))
+
+            # All five controls render, and one real interaction each reaches
+            # the kernel: its own get("value") is what the later cell reads.
+            ac = cell["all_controls"]
+            run_cell(page, ac)
+            rendered = json.loads(wait_until(
+                page, f"() => {{ const r = ({RENDERED})({ac}); return Object.values(JSON.parse(r)).every(Boolean) ? r : '' }}",
+                what="all five controls to render"))
+            print("rendered controls:", " ".join(rendered))
+
+            def kernel_values():
+                run_cell(page, cell["read_controls"])
+                return json.loads(page.evaluate(CELL_OUTPUT, cell["read_controls"]))
+
+            def kernel_has(name, expected):
+                # The frontend sends further changes only once the kernel is
+                # idle, so ask a few times before calling a value lost.
+                got = None
+                for _ in range(10):
+                    time.sleep(0.5)
+                    got = kernel_values()
+                    if got[name] == expected:
+                        return
+                raise AssertionError(f"kernel's {name} is {got[name]!r}, expected {expected!r}")
+
+            page.evaluate(INTERACT_CONTROLS, [ac, "slider"])
+            kernel_has("slider", 4)
+            page.evaluate(INTERACT_CONTROLS, [ac, "dropdown"])
+            kernel_has("dropdown", "c")
+            page.evaluate(INTERACT_CONTROLS, [ac, "checkbox"])
+            kernel_has("checkbox", True)
+            page.evaluate(INTERACT_CONTROLS, [ac, "color"])
+            kernel_has("color", "#ff8800")
+            # Typing and Enter, through the keyboard.
+            field = page.locator(".jp-Notebook .jp-Cell").nth(ac).locator(".cdpk-text input[type=text]")
+            field.click()
+            field.fill("hello")
+            field.press("Enter")
+            kernel_has("text", "hello")
+            print("kernel values:", kernel_values())
 
             # Shift-Tab after "add(" shows the inspect_reply as a tooltip. It
             # reads "Signature: add(a, b)" from the runtime, or "function
             # add(a: any, b: any): any" once the language service answers
             # within its budget (#263), which depends on how warm it is.
-            run_cell(page, 3)
-            page.evaluate(CURSOR_AT_END, 4)
+            run_cell(page, cell["add"])
+            page.evaluate(CURSOR_AT_END, cell["add_partial"])
             page.keyboard.press("Shift+Tab")
             tooltip = wait_until(page, f"() => {{ const t = ({TOOLTIP_TEXT})(); return /Signature: add\\(a, b\\)|function add\\(a: any, b: any\\)/.test(t) ? t : '' }}",
                                  timeout=20, what="the Shift-Tab tooltip")
@@ -300,10 +399,10 @@ def check(runtime, port):
                     wait_until(page, "() => (" + DEBUGGER_BUTTON_STATE + ")().includes('\"pressed\":\"true\"')",
                                timeout=20, what="the debugger to start")
                     # The breakpoint gutter appears once the debugger is on.
-                    wait_until(page, f"(a) => Boolean(({GUTTER_LINE})(a))", [5, 2], timeout=20, what="the breakpoint gutter")
-                    page.evaluate_handle(GUTTER_LINE, [5, 2]).as_element().click()
+                    wait_until(page, f"(a) => Boolean(({GUTTER_LINE})(a))", [cell["typed"], 2], timeout=20, what="the breakpoint gutter")
+                    page.evaluate_handle(GUTTER_LINE, [cell["typed"], 2]).as_element().click()
                     time.sleep(1.5)  # JupyterLab sends breakpoints after a pause
-                    page.evaluate(START_CELL, 5)
+                    page.evaluate(START_CELL, cell["typed"])
                     variables = wait_until(page, f"() => {{ const t = ({VARIABLES_TEXT})(); return t.includes('first') ? t : '' }}",
                                            timeout=30, what="the debugger's variables while stopped")
                 except TimeoutError:
@@ -316,11 +415,11 @@ def check(runtime, port):
                 print("debugger variables:", " ".join(variables.split())[:120])
                 page.evaluate("() => window.jupyterapp.commands.execute('debugger:continue')")
                 wait_until(page, KERNEL_IDLE, timeout=30, what="kernel idle after continue")
-                wait_until(page, "() => window.__nb.content.widgets[5].outputArea.node.innerText.includes('42')",
+                wait_until(page, f"() => window.__nb.content.widgets[{cell['typed']}].outputArea.node.innerText.includes('42')",
                            timeout=20, what="the cell's result after continue")
                 debugged = "; the visual debugger stops at a breakpoint"
             browser.close()
-        print(f"ok    {runtime}: widget renders and syncs both ways; a slider reruns interact; Shift-Tab tooltip shows{debugged}")
+        print(f"ok    {runtime}: widget renders and syncs both ways; a slider reruns interact; all five controls render and reach the kernel; Shift-Tab tooltip shows{debugged}")
     finally:
         stop(lab)
 

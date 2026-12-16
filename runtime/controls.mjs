@@ -10,7 +10,7 @@
 // handed to the frontend as their source (`Function.prototype.toString`), so
 // the code that runs in the browser is the code that is read and tested
 // here. That is why the view functions and the helpers they share (`field`,
-// `logPosition`, `logValue`, `jsonEqual`) refer to nothing outside themselves except
+// `logPosition`, `logValue`, `jsonEqual`, `optionItem`) refer to nothing outside themselves except
 // each other.
 
 /** How many positions a log-scale slider's range input has. */
@@ -119,6 +119,11 @@ function renderSlider({ model, el }) {
   };
 }
 
+/** An option as `{ label, value }`: a plain string is its own label and value. */
+function optionItem(option) {
+  return typeof option === "string" ? { label: option, value: option } : option;
+}
+
 function renderDropdown({ model, el }) {
   const { doc, root, text } = field(el, "dropdown");
   const select = doc.createElement("select");
@@ -127,7 +132,7 @@ function renderDropdown({ model, el }) {
   const sync = () => {
     text.textContent = model.get("label") ?? "";
     text.hidden = !text.textContent;
-    const options = model.get("options") ?? [];
+    const options = (model.get("options") ?? []).map(optionItem);
     select.replaceChildren(
       ...options.map((option, i) => {
         const item = doc.createElement("option");
@@ -139,7 +144,7 @@ function renderDropdown({ model, el }) {
     select.selectedIndex = options.findIndex((option) => jsonEqual(option.value, model.get("value")));
   };
   select.addEventListener("change", () => {
-    const option = (model.get("options") ?? [])[select.selectedIndex];
+    const option = optionItem((model.get("options") ?? [])[select.selectedIndex]);
     if (option === undefined) return;
     model.set("value", option.value);
     model.save_changes();
@@ -229,7 +234,8 @@ function renderText({ model, el }) {
     if (model.get("continuous")) send();
   });
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") send();
+    // Enter that confirms an IME composition isn't the person's Enter.
+    if (event.key === "Enter" && !event.isComposing) send();
   });
   const keys = ["value", "label", "placeholder"];
   for (const key of keys) model.on("change:" + key, sync);
@@ -275,7 +281,7 @@ const CSS = `
 /** The view modules, by control. Exported for tests. */
 export const VIEWS = {
   slider: viewModule(renderSlider, logPosition, logValue),
-  dropdown: viewModule(renderDropdown, jsonEqual),
+  dropdown: viewModule(renderDropdown, jsonEqual, optionItem),
   checkbox: viewModule(renderCheckbox),
   color: viewModule(renderColor),
   text: viewModule(renderText),
