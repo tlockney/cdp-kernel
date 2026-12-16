@@ -133,11 +133,11 @@ bundled with esbuild, not wrangler's build, so custom `build` commands,
 > runs Workers and Durable Objects, and a Workers project's bindings
 > through its wrangler config ([Workers projects](#workers-projects)).
 > `cdp-celld` kernels keep working until then. Installing one and its
-> first cell now print this warning.
+> first cell print a deprecation warning.
 
 > [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release.
+> **Unreleased.** The install and first-cell warnings are available only
+> from a build of `main` (HEAD), not in the latest release.
 
 [celld](https://github.com/denoland/celld) runs Workers and Durable
 Objects on your own storage. Cells behave as on workerd.
