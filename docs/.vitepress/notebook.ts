@@ -130,6 +130,11 @@ export function ansiToHTML(text: string): string {
 
 const dataURI = (mime: string, data: string) => `data:${mime};base64,${data.replace(/\s+/g, "")}`;
 
+/** The types below text/html that renderOutput can show. */
+const otherMimes = ["image/svg+xml", "image/png", "image/jpeg", "image/gif", "application/vnd.vegalite.v5+json",
+  "application/vnd.vegalite.v4+json", "application/vnd.jupyter.widget-view+json", "text/markdown", "application/json",
+  "text/plain"];
+
 /** One output as HTML, choosing the richest type a browser can show. */
 export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widgets: Record<string, WidgetModel> = {}): string {
   if (output.output_type === "stream") {
@@ -143,7 +148,20 @@ export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widge
   const data = output.data ?? {};
   const get = (mime: string) => (mime in data ? (typeof data[mime] === "string" || Array.isArray(data[mime]) ? join(data[mime] as string | string[]) : data[mime]) : undefined);
   const html = get("text/html");
-  if (typeof html === "string") return `<div class="nb-html">${html.replace(/<script\b[\s\S]*?<\/script>/gi, "")}</div>`;
+  if (typeof html === "string") {
+    // The page doesn't run output scripts. HTML that is only a script's
+    // placeholder (an empty <div> a library draws into) would show nothing,
+    // so a bundle like that falls through to its other types. Only then:
+    // HTML that never had a script shows as it is, even when it is blank
+    // (a <progress> element), and so does script-only HTML when the bundle
+    // has no other type the page renders.
+    const shown = html.replace(/<script\b[\s\S]*?<\/script>/gi, "");
+    const hadScript = shown !== html;
+    const showsNothing = !/<(img|svg|canvas|iframe|video|audio|object|embed|picture|table|hr)\b/i.test(shown) &&
+      !shown.replace(/<[^>]*>/g, "").trim();
+    const hasOther = otherMimes.some((mime) => get(mime) !== undefined);
+    if (!(hadScript && showsNothing && hasOther)) return `<div class="nb-html">${shown}</div>`;
+  }
   const svg = get("image/svg+xml");
   if (typeof svg === "string") {
     // As an <img>, so its styles stay its own. That needs the SVG namespace,
