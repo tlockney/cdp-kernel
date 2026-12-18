@@ -810,7 +810,8 @@ on every runtime. The output holds three forms:
 - `text/plain`: a summary for readers that can't draw anything: the
   trace types and count, each axis's title and range (the layout's
   `range` when it sets one, otherwise the data's), and each trace's
-  points or grid size. For the chart above it reads:
+  points or grid size, with the range of the values a heatmap or contour
+  plot colors. For the chart above it reads:
 
 ```text
 Plotly surface chart "f(x, y) = 2x³ + 3y³": 1 trace, x (-2 to 2), y (-2 to 2), z (-40 to 40)

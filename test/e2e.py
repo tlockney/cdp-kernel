@@ -277,6 +277,14 @@ def checks(runtime, workdir, offline):
         _, out = s.run('jupyter.tex.inline("x^2")')
         assert result_of(out) == {"text/latex": "$x^2$", "text/plain": "x^2"}, out
 
+    def plotly_chart(s):
+        # A Plotly figure loads nothing in the kernel, so it works on every runtime (#589).
+        _, out = s.run("jupyter.chart({ data: [{ y: [1, 2] }] })")
+        data = result_of(out)
+        assert sorted(data) == ["application/vnd.plotly.v1+json", "text/html", "text/plain"], out
+        assert data["application/vnd.plotly.v1+json"] == {"data": [{"y": [1, 2]}]}, out
+        assert data["text/plain"].startswith("Plotly scatter chart: 1 trace, y (1 to 2)"), out
+
     def update_display(s):
         _, out = s.run(
             'await jupyter.display(jupyter.md`one`, { display_id: "d1" });\n'
@@ -1253,7 +1261,7 @@ def checks(runtime, workdir, offline):
     tests = [
         kernel_info, stdout_stream, execute_result, params_and_result, version_and_runtime, typescript, redeclare_const,
         top_level_await, object_literal, thrown_error, structured_traceback, syntax_error,
-        display_ordering, display_symbol, markdown_template, tex_template, update_display,
+        display_ordering, display_symbol, markdown_template, tex_template, plotly_chart, update_display,
         png_bytes, node_builtin_import, relative_ts_import, import_meta,
         prompt_stdin, prompt_without_stdin, uncaught_later,
         complete, typed_complete, is_complete, inspect_tooltips, inspect_runs_nothing, history_tail, kernelspec_debugger,

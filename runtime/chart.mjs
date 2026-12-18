@@ -283,8 +283,6 @@ export function isPlotlyFigure(value) {
 
 /** Traces drawn in a 3D scene, with x, y and z axes. */
 const SCENE_TYPES = new Set(["surface", "scatter3d", "mesh3d", "cone", "streamtube", "volume", "isosurface"]);
-/** Traces whose `z` is a grid of rows. */
-const GRID_TYPES = new Set(["surface", "heatmap", "contour", "heatmapgl"]);
 /** Keys of a trace whose length is its number of points. */
 const POINT_KEYS = ["x", "y", "z", "values", "labels", "lat", "lon", "r", "theta", "a", "b", "c", "open"];
 
@@ -323,6 +321,11 @@ function describeTrace(trace, i) {
   if (isArrayLike(z) && z.length && isArrayLike(z[0])) {
     // A grid: rows of z, one per y, each as long as x.
     size = `${z[0].length} x ${z.length} grid`;
+    // A 2D trace's z is the value its colors show; a scene's z is an axis.
+    if (!SCENE_TYPES.has(type)) {
+      const values = extent(flatValues(z));
+      if (values) size += `, z ${values}`;
+    }
   } else {
     const n = Math.max(0, ...POINT_KEYS.map((key) => (isArrayLike(trace[key]) ? trace[key].length : 0)));
     if (n) size = `${n} ${n === 1 ? "point" : "points"}`;

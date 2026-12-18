@@ -332,6 +332,10 @@ test("Plotly summary: axis titles, layout ranges, categories and several traces"
     summarizePlotly({ data: [{ type: "pie", values: [1, 2], labels: ["a", "b"] }] }),
     "Plotly pie chart: 1 trace\n  trace 1: pie, 2 points",
   );
+  assert.equal(
+    summarizePlotly({ data: [{ type: "heatmap", z: [[1, 2], [3, 40]] }] }),
+    "Plotly heatmap chart: 1 trace\n  trace 1: heatmap, 2 x 2 grid, z 1 to 40",
+  );
   assert.equal(summarizePlotly({ data: [] }), "Plotly chart: 0 traces");
   const many = summarizePlotly({ data: Array.from({ length: 12 }, () => ({ y: [1] })) });
   assert.match(many, /^Plotly scatter chart: 12 traces, y \(1 to 1\)\n/);
