@@ -5,7 +5,8 @@
 // every reader: the Ganymede apps, JupyterLab, VS Code, a published page,
 // and an agent that gets it as a PNG. Plot draws a categorical legend as
 // HTML beside its SVG, so the legend is drawn here instead, from the
-// plot's color scale.
+// plot's color scale. A Plotly figure goes out as it is (#589), with an
+// HTML form and a summary: it needs nothing loaded in the kernel.
 //
 // vega, vega-lite and linkedom (Plot's DOM where there is none) load
 // through the cell's own import on first use, as jupyter.sql's DuckDB
@@ -45,7 +46,7 @@ export function specOf(value) {
   const spec = isObject(value) && typeof value.toSpec === "function" ? value.toSpec() : value;
   if (!isObject(spec) || Array.isArray(spec) || !SPEC_KEYS.some((key) => key in spec)) {
     throw new TypeError(
-      "jupyter.chart takes a Vega-Lite or Vega spec, the Plot module and Plot options, or an SVG element",
+      "jupyter.chart takes a Vega-Lite or Vega spec, a Plotly figure, the Plot module and Plot options, or an SVG element",
     );
   }
   return spec;
@@ -257,6 +258,151 @@ function mergeConfig(base, own) {
   return out;
 }
 
+// --- Plotly figures (#589) --------------------------------------------------------
+//
+// A Plotly figure is JSON, so nothing loads in the kernel: the figure goes
+// out as application/vnd.plotly.v1+json, with an HTML form that loads
+// plotly.js from its CDN for frontends without a Plotly renderer, and a
+// text summary.
+
+/** plotly.js for the HTML form: an exact version, pinned by its hash. */
+export const PLOTLY_JS = "https://cdn.plot.ly/plotly-4.3.1.min.js";
+export const PLOTLY_JS_INTEGRITY = "sha384-2dY9TdhIWbG8s33TJPPNN2Yo8Bn2ix8Ju4MmH3wjMYGsISIpKhitUz5QB1NO15i4";
+
+/**
+ * The rule that tells a Plotly figure from a Vega-Lite or Vega spec: its
+ * `data` is an array of objects (the traces), and it has none of the keys
+ * one of which every Vega-Lite or Vega spec has (`mark`, `marks`, `layer`,
+ * `$schema`...). A Vega spec's `data` is an array too, but it always comes
+ * with `marks` or `$schema`.
+ */
+export function isPlotlyFigure(value) {
+  return isObject(value) && !Array.isArray(value) && Array.isArray(value.data) && value.data.every(isObject) &&
+    !SPEC_KEYS.some((key) => key in value) && typeof value.toSpec !== "function";
+}
+
+/** Traces drawn in a 3D scene, with x, y and z axes. */
+const SCENE_TYPES = new Set(["surface", "scatter3d", "mesh3d", "cone", "streamtube", "volume", "isosurface"]);
+/** Traces whose `z` is a grid of rows. */
+const GRID_TYPES = new Set(["surface", "heatmap", "contour", "heatmapgl"]);
+/** Keys of a trace whose length is its number of points. */
+const POINT_KEYS = ["x", "y", "z", "values", "labels", "lat", "lon", "r", "theta", "a", "b", "c", "open"];
+
+const isArrayLike = (v) => Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView));
+const flatValues = (v) => (isArrayLike(v) ? Array.from(v).flatMap((x) => (isArrayLike(x) ? Array.from(x) : [x])) : []);
+const fmtNumber = (v) => String(Number(v.toPrecision(4)));
+
+/** Plotly's title: a string, or an object with `text`. */
+function plotlyTitle(title) {
+  const text = typeof title === "string" ? title : isObject(title) && typeof title.text === "string" ? title.text : "";
+  return text.trim();
+}
+
+/** "lo to hi" for numbers, "N values" for anything else; "" for none. */
+function extent(values) {
+  const present = values.filter((v) => v !== null && v !== undefined && !(typeof v === "number" && !Number.isFinite(v)));
+  if (!present.length) return "";
+  if (present.every((v) => typeof v === "number")) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const v of present) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    return `${fmtNumber(lo)} to ${fmtNumber(hi)}`;
+  }
+  const n = new Set(present.map(String)).size;
+  return `${n} ${n === 1 ? "value" : "values"}`;
+}
+
+function describeTrace(trace, i) {
+  const type = typeof trace.type === "string" && trace.type ? trace.type : "scatter";
+  const name = typeof trace.name === "string" && trace.name ? ` "${trace.name}"` : "";
+  let size = "";
+  const z = trace.z;
+  if (isArrayLike(z) && z.length && isArrayLike(z[0])) {
+    // A grid: rows of z, one per y, each as long as x.
+    size = `${z[0].length} x ${z.length} grid`;
+  } else {
+    const n = Math.max(0, ...POINT_KEYS.map((key) => (isArrayLike(trace[key]) ? trace[key].length : 0)));
+    if (n) size = `${n} ${n === 1 ? "point" : "points"}`;
+  }
+  return `trace ${i + 1}: ${type}${name}${size ? `, ${size}` : ""}`;
+}
+
+/**
+ * A few lines about a Plotly figure, for readers that can't draw it: the
+ * trace types and count, each axis's title and range (the layout's range
+ * when it sets one, else the data's), and each trace's points or grid size.
+ */
+export function summarizePlotly(figure) {
+  const traces = figure.data;
+  const layout = isObject(figure.layout) ? figure.layout : {};
+  const types = [...new Set(traces.map((t) => (typeof t.type === "string" && t.type ? t.type : "scatter")))];
+  const scene = types.some((t) => SCENE_TYPES.has(t));
+  const axes = [];
+  for (const axis of scene ? ["x", "y", "z"] : ["x", "y"]) {
+    const spec = scene ? (isObject(layout.scene) ? layout.scene[`${axis}axis`] : undefined) : layout[`${axis}axis`];
+    const title = isObject(spec) ? plotlyTitle(spec.title) : "";
+    const range = isObject(spec) && isArrayLike(spec.range) && spec.range.length === 2 && spec.range.every((v) => typeof v === "number")
+      ? `${fmtNumber(spec.range[0])} to ${fmtNumber(spec.range[1])}`
+      : extent(traces.flatMap((t) => (axis === "z" && !SCENE_TYPES.has(t.type) ? [] : flatValues(t[axis]))));
+    if (!title && !range) continue;
+    axes.push(`${axis}${title ? `="${title}"` : ""}${range ? ` (${range})` : ""}`);
+  }
+  const title = plotlyTitle(layout.title);
+  const count = `${traces.length} ${traces.length === 1 ? "trace" : "traces"}`;
+  const head = `Plotly ${types.length ? `${types.join(", ")} ` : ""}chart${title ? ` "${title}"` : ""}: ${[count, ...axes].join(", ")}`;
+  const MAX = 10;
+  const lines = traces.slice(0, MAX).map((t, i) => `  ${describeTrace(t, i)}`);
+  if (traces.length > MAX) lines.push(`  ... ${traces.length - MAX} more traces`);
+  return [head, ...lines].join("\n");
+}
+
+/** The figure as plain JSON: typed arrays as arrays. */
+function figureJSON(figure) {
+  return JSON.stringify(figure, (_, v) => (ArrayBuffer.isView(v) && !(v instanceof DataView) ? Array.from(v) : v));
+}
+
+let plotlyCount = 0;
+
+/** The MIME bundle for a Plotly figure: the figure, an HTML form, a summary. */
+export function plotlyBundle(figure) {
+  const json = figureJSON(figure);
+  const id = `plotly-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${++plotlyCount}`}`;
+  // One inline script in a function of its own, so two outputs in one page
+  // don't share names. It draws at once when Plotly is loaded; otherwise
+  // it adds the CDN script (or waits for one an earlier output added) and
+  // draws when that loads. A frontend that re-creates script tags runs
+  // them without waiting, so the drawing can't be a second script. A
+  // failed load says so in the output instead of leaving it blank. "<" is
+  // written \u003c, so "</script>" in the data can't end the script tag.
+  const script = `(() => {
+  const el = document.getElementById(${JSON.stringify(id)});
+  const draw = () => { Plotly.newPlot(el, ${json.replace(/</g, "\\u003c")}); };
+  const fail = () => { el.textContent = "Couldn't load plotly.js from cdn.plot.ly."; };
+  if (window.Plotly) return draw();
+  let s = document.getElementById("plotly-loader");
+  if (s?.dataset.failed) return fail();
+  if (!s) {
+    s = document.createElement("script");
+    s.id = "plotly-loader";
+    s.src = ${JSON.stringify(PLOTLY_JS)};
+    s.integrity = ${JSON.stringify(PLOTLY_JS_INTEGRITY)};
+    s.crossOrigin = "anonymous";
+    s.addEventListener("error", () => { s.dataset.failed = "1"; });
+    document.head.appendChild(s);
+  }
+  s.addEventListener("load", draw);
+  s.addEventListener("error", fail);
+})();`;
+  return {
+    "application/vnd.plotly.v1+json": JSON.parse(json),
+    "text/html": `<div id="${id}"></div><script>${script}</script>`,
+    "text/plain": summarizePlotly(figure),
+  };
+}
+
 // --- The helper -----------------------------------------------------------------
 
 /**
@@ -326,6 +472,18 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
   }
 
   function chart(first, second) {
+    if (isPlotlyFigure(first)) {
+      // Built now, so later changes to the figure don't change the output.
+      const bundle = plotlyBundle(first);
+      const size = JSON.stringify(bundle["application/vnd.plotly.v1+json"]).length;
+      if (size > WARN_BYTES) {
+        warn(
+          `jupyter.chart: the Plotly figure is ${(size / 1e6).toFixed(1)} MB, saved twice in the notebook; ` +
+            "aggregate or sample the data first",
+        );
+      }
+      return { [$display]: () => bundle };
+    }
     // Checked now, so a wrong argument fails the call.
     const spec = isPlotModule(first) || isSvgElement(first) ? undefined : specOf(first);
     if (isPlotModule(first) && !isObject(second)) {

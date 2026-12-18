@@ -35,7 +35,7 @@ at the end.
 | --- | --- |
 | [`jupyter.table(value, options?)`](#tables) | Show rows as a table that every frontend can display, with a text summary for agents. cdp-kernel addition, not in `deno jupyter`. |
 | [`` jupyter.sql`...` ``](#sql-with-duckdb) | Run SQL on an in-memory DuckDB database; results show as tables. cdp-kernel addition, not in `deno jupyter`. |
-| [`jupyter.chart(chart, options?)`](#charts) | Draw a Vega-Lite spec or an Observable Plot chart as one SVG, with a text summary. cdp-kernel addition, not in `deno jupyter`. |
+| [`jupyter.chart(chart, options?)`](#charts) | Draw a Vega-Lite spec or an Observable Plot chart as one SVG, or send a Plotly figure, with a text summary. cdp-kernel addition, not in `deno jupyter`. |
 
 **Asking and interrupting**
 
@@ -707,7 +707,7 @@ are drawn in `currentColor` on no background: the Ganymede apps give
 them the notebook's text color, light or dark; a frontend that shows SVG
 as a plain image, such as JupyterLab, draws them black.
 
-Both are 2D; for a surface, see [3D plots](#3d-plots).
+Both are 2D; for a surface, pass a Plotly figure: see [3D plots](#3d-plots).
 
 Pass a [Vega-Lite](https://vega.github.io/vega-lite/) spec:
 
@@ -767,25 +767,76 @@ for Plot where there is no DOM, load through the cell's import on first
 use, so a notebook that draws no chart loads none of them. A chart past
 2 MB of SVG logs a warning, as every point is in the notebook: aggregate
 or sample the data first, for example with `jupyter.sql`. workerd and
-celld bundle a cell's imports before it runs, so `jupyter.chart` isn't
-available there.
+celld bundle a cell's imports before it runs, so `jupyter.chart` can't
+draw Vega-Lite or Plot there; a Plotly figure loads nothing in the kernel
+and works on every runtime.
 
 #### 3D plots
 
-`jupyter.chart` takes Vega-Lite and Observable Plot, which draw in two
-dimensions, so it has no surface plot. For one, such as a function of two
-variables f(x, y) = 2x^3 + 3y^3 or a loss surface, send a
-[Plotly](https://plotly.com/javascript/) figure as a raw MIME bundle with
-[`jupyter.display`](#sending-a-mime-bundle-directly). The bundle holds the
-figure as `application/vnd.plotly.v1+json` for frontends that draw Plotly,
-an HTML form that loads plotly.js from a CDN for frontends that don't, and
-a text summary for readers that can't draw anything:
+Vega-Lite and Observable Plot draw in two dimensions. For a surface, such
+as a function of two variables f(x, y) = 2x^3 + 3y^3 or a loss surface,
+pass `jupyter.chart` a [Plotly](https://plotly.com/javascript/) figure,
+the `{ data, layout }` object you would give `Plotly.newPlot`:
 
 ```ts cell
 const linspace = (a: number, b: number, n: number) =>
   Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 
-// A Plotly figure as a MIME bundle: the figure, an HTML form, a text summary.
+const xs = linspace(-2, 2, 25);
+const ys = linspace(-2, 2, 25);
+const z = ys.map((y) => xs.map((x) => 2 * x ** 3 + 3 * y ** 3));
+jupyter.chart({
+  data: [{ type: "surface", x: xs, y: ys, z }],
+  layout: { title: { text: "f(x, y) = 2x³ + 3y³" } },
+});
+```
+
+`jupyter.chart` takes an object as a Plotly figure when its `data` is an
+array of objects (the traces) and it has none of the keys a Vega-Lite or
+Vega spec has (`$schema`, `mark`, `marks`, `layer`, `concat`, `hconcat`,
+`vconcat`, `facet`, `repeat`, `spec`). A Vega-Lite spec's `data` is an
+object, and a Vega spec's `data` array comes with `marks`.
+
+The figure is JSON, so no Plotly module loads in the kernel, and it works
+on every runtime. The output holds three forms:
+
+- `application/vnd.plotly.v1+json`: the figure, for frontends that draw
+  Plotly. Typed arrays (`Float64Array`) are sent as plain arrays.
+- `text/html`: a script that loads plotly.js from its CDN and draws the
+  figure, for frontends that don't. It loads plotly.js once per page and
+  names an exact version (4.3.1), pinned by its hash, so a later release
+  can't change what the notebook shows; a failed load says so in the
+  output.
+- `text/plain`: a summary for readers that can't draw anything: the
+  trace types and count, each axis's title and range (the layout's
+  `range` when it sets one, otherwise the data's), and each trace's
+  points or grid size. For the chart above it reads:
+
+```text
+Plotly surface chart "f(x, y) = 2x³ + 3y³": 1 trace, x (-2 to 2), y (-2 to 2), z (-40 to 40)
+  trace 1: surface, 25 x 25 grid
+```
+
+Keep the grid small: the notebook saves every point, twice, in the Plotly
+form and in the HTML. A 25 by 25 grid is 625 points. A figure past 2 MB
+logs a warning.
+
+Where each form shows:
+
+| Frontend | What it shows |
+| --- | --- |
+| JupyterLab | The Plotly form, when the extension that the `plotly` Python package installs (`jupyterlab-plotly`) is there. Without it, the HTML form: JupyterLab runs an output's scripts only when the notebook is trusted, which includes outputs the current session produced. |
+| VS Code | The Plotly form, with the [Jupyter Notebook Renderers](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter-renderers) extension that comes with the Jupyter extension. |
+| The Ganymede apps | The HTML form. The apps have no Plotly renderer. They show HTML in a sandboxed frame, run its scripts when the notebook is trusted, and need network access to reach the CDN. |
+| An agent, `jupyter console`, a notebook converted to text | The text summary. |
+| This page | The text summary: the page doesn't run output scripts. |
+
+To choose the forms yourself, for example to write your own summary or
+load plotly.js from somewhere else, send the bundle with
+[`jupyter.display`](#sending-a-mime-bundle-directly) and `{ raw: true }`.
+This is what `jupyter.chart` sends, with the summary written by hand:
+
+```ts
 function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
   const id = `plotly-${crypto.randomUUID()}`;
   // "<" as \u003c, so "</script>" in the data can't end the script tag.
@@ -794,12 +845,10 @@ function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
   // don't share names. It draws at once when Plotly is loaded; otherwise it
   // adds the CDN script (or waits for one an earlier output added) and
   // draws when that loads. A frontend that re-creates script tags loads
-  // them without waiting, so the drawing can't be a second script. The
-  // integrity hash pins the file's content, and a failed load says so in
-  // the output instead of leaving it blank.
+  // them without waiting, so the drawing can't be a second script.
   const script = `(() => {
   const el = document.getElementById(${JSON.stringify(id)});
-  const draw = () => { const fig = ${json}; Plotly.newPlot(el, fig.data, fig.layout); };
+  const draw = () => { Plotly.newPlot(el, ${json}); };
   const fail = () => { el.textContent = "Couldn't load plotly.js from cdn.plot.ly."; };
   if (window.Plotly) return draw();
   let s = document.getElementById("plotly-loader");
@@ -823,43 +872,17 @@ function plotly(figure: { data: unknown[]; layout?: object }, summary: string) {
   };
 }
 
-const xs = linspace(-2, 2, 25);
-const ys = linspace(-2, 2, 25);
-const z = ys.map((y) => xs.map((x) => 2 * x ** 3 + 3 * y ** 3));
-
 await jupyter.display(
   plotly(
-    { data: [{ type: "surface", x: xs, y: ys, z }], layout: { title: { text: "f(x, y) = 2x³ + 3y³" } } },
-    "Surface plot of f(x, y) = 2x^3 + 3y^3 for x and y in [-2, 2], on a 25 x 25 grid (1 trace).",
+    { data: [{ type: "surface", x: xs, y: ys, z }] },
+    "Surface plot of f(x, y) = 2x^3 + 3y^3 for x and y in [-2, 2], on a 25 x 25 grid.",
   ),
   { raw: true },
 );
 ```
 
-Keep the grid small: the notebook saves every point, twice, in the Plotly
-form and in the HTML. A 25 by 25 grid is 625 points. The script URL names
-an exact plotly.js version (4.3.1 was the latest when this was written),
-so a later release can't change what the notebook shows.
-
-Where each form shows:
-
-| Frontend | What it shows |
-| --- | --- |
-| JupyterLab | The Plotly form, when the extension that the `plotly` Python package installs (`jupyterlab-plotly`) is there. Without it, the HTML form: JupyterLab runs an output's scripts only when the notebook is trusted, which includes outputs the current session produced. |
-| VS Code | The Plotly form, with the [Jupyter Notebook Renderers](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter-renderers) extension that comes with the Jupyter extension. |
-| The Ganymede apps | The HTML form. The apps have no Plotly renderer. They show HTML in a sandboxed frame, run its scripts when the notebook is trusted, and need network access to reach the CDN. |
-| An agent, `jupyter console`, a notebook converted to text | The text summary. |
-| This page | The text summary: the page doesn't run output scripts. |
-
-Because the bundle goes out as it is, with no chart library loaded in the
-kernel, this works on every runtime where `jupyter.display` does, unlike
-`jupyter.chart`.
-
 For a flat view of the same function, `jupyter.chart` can draw a heatmap
 or contour plot with Observable Plot's `Plot.raster` or `Plot.contour`.
-
-A `jupyter.chart` form for Plotly figures is planned
-([#589](https://github.com/tlockney/cdp-kernel/issues/589)).
 
 ## Asking and interrupting
 
@@ -1115,7 +1138,7 @@ Everything on this page works on every runtime, except:
 | `Deno.jupyter` | Deno, or Node with `--deno-compat` | no | no |
 | Native-add-on packages (Polars, canvas) | yes | yes | no |
 | `jupyter.sql` | yes | yes | no |
-| `jupyter.chart` | yes | yes | no |
+| `jupyter.chart` | yes | yes | Plotly figures only |
 
 What counts as a cell's result also differs slightly on Bun, workerd and
 celld: only an expression statement at the very end of the cell is a

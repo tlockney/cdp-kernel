@@ -6,6 +6,14 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `jupyter.chart` takes a Plotly figure (`{ data, layout }` whose `data`
+  is an array of trace objects, with none of a Vega-Lite spec's keys) and
+  sends it as `application/vnd.plotly.v1+json`, with an HTML form that
+  loads plotly.js from its CDN and a text summary of the traces, axes and
+  grid sizes. Nothing loads in the kernel, so it works on every runtime,
+  workerd and celld included. The "3D plots" section of the `jupyter`
+  namespace page uses it
+  ([#589](https://github.com/tlockney/cdp-kernel/issues/589)).
 - `jupyter.tex` and `jupyter.tex.inline` display TeX as `text/latex` math,
   with the TeX source as `text/plain`, as a tagged template or a call with
   one string or one value with a `toTeX()` method. Interpolated values with
