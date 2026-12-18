@@ -366,12 +366,19 @@ export interface JupyterNamespace {
    * `"ramp"`) are drawn into the SVG; other scales' legends are left
    * out. An SVG element shows as it is.
    *
+   * A [Plotly](https://plotly.com/javascript/) figure, `{ data, layout }`
+   * whose `data` is an array of trace objects and that has none of a
+   * Vega-Lite spec's keys (`mark`, `layer`, `$schema`...), is sent as
+   * `application/vnd.plotly.v1+json`, with an HTML form that loads
+   * plotly.js from its CDN and a text summary. Nothing loads in the
+   * kernel for it, so it works on every runtime.
+   *
    * vega and vega-lite (version 6), and linkedom for Plot where there is
    * no DOM, load through the cell's import on first use. A chart past
    * 2 MB of SVG logs a warning: aggregate or sample first.
    *
-   * @param chart A Vega-Lite or Vega spec, the Plot module, or an SVG
-   *   element.
+   * @param chart A Vega-Lite or Vega spec, a Plotly figure, the Plot
+   *   module, or an SVG element.
    * @param options With a spec, `ChartOptions`; with Plot, Plot's options.
    * @throws {TypeError} `chart` is none of those, or Plot comes without
    *   options.

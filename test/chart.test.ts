@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import {
   composeSVG,
   createChart,
+  isPlotlyFigure,
   isPlotModule,
   legendSVG,
   LINKEDOM,
+  PLOTLY_JS,
+  summarizePlotly,
   summarizePlot,
   svgSize,
   VEGA,
@@ -256,4 +259,85 @@ test("SVG helpers", () => {
 test("the browser kernel's CHART_MODULES name what jupyter.chart imports", async () => {
   const { CHART_MODULES } = await import("../src/browser/mod.ts");
   assert.deepEqual(CHART_MODULES, { vega: VEGA, vegaLite: VEGA_LITE, linkedom: LINKEDOM });
+});
+
+test("the Plotly rule: an array of trace objects in data, and no Vega key", () => {
+  assert.equal(isPlotlyFigure({ data: [{ type: "surface", z: [[1]] }] }), true);
+  assert.equal(isPlotlyFigure({ data: [], layout: {} }), true);
+  assert.equal(isPlotlyFigure({ data: { values: [] }, mark: "bar" }), false, "Vega-Lite");
+  assert.equal(isPlotlyFigure({ data: [{ name: "t", values: [] }], marks: [] }), false, "Vega");
+  assert.equal(isPlotlyFigure({ $schema: "https://vega.github.io/schema/vega/v5.json", data: [] }), false);
+  assert.equal(isPlotlyFigure({ data: [1, 2] }), false, "traces are objects");
+  assert.equal(isPlotlyFigure([{ data: [] }]), false);
+});
+
+test("a Plotly figure: the figure, an HTML form and a summary, with nothing loaded", async () => {
+  const { chart, loads } = setup();
+  const figure = {
+    data: [{ type: "surface", x: [0, 1, 2], y: [0, 1], z: [[1, 2, 3], [4, 5, 6]], name: "</script>" }],
+    layout: { title: { text: "Bowl" } },
+  };
+  const bundle = await show(chart(figure));
+  assert.deepEqual(loads, []);
+  assert.deepEqual(Object.keys(bundle).sort(), ["application/vnd.plotly.v1+json", "text/html", "text/plain"]);
+  assert.deepEqual(bundle["application/vnd.plotly.v1+json"], figure);
+  const html = bundle["text/html"] as string;
+  const id = /^<div id="(plotly-[^"]+)"><\/div><script>/.exec(html)?.[1];
+  assert.ok(id, html.slice(0, 80));
+  assert.ok(html.includes(JSON.stringify(id)), "the script draws into its own div");
+  assert.ok(html.includes(PLOTLY_JS));
+  assert.equal(html.match(/<\/script>/g)?.length, 1, "data can't end the script tag");
+  assert.equal(
+    bundle["text/plain"],
+    'Plotly surface chart "Bowl": 1 trace, x (0 to 2), y (0 to 1), z (1 to 6)\n  trace 1: surface "</script>", 3 x 2 grid',
+  );
+  // Two outputs get two ids.
+  const again = await show(chart(figure));
+  assert.notEqual(again["text/html"], html);
+});
+
+test("Plotly: typed arrays go out as arrays; a large figure warns", async () => {
+  const { chart, warnings } = setup();
+  const bundle = await show(chart({ data: [{ y: new Float64Array([1, 2]) }] }));
+  assert.deepEqual(bundle["application/vnd.plotly.v1+json"], { data: [{ y: [1, 2] }] });
+  assert.ok((bundle["text/html"] as string).includes('"y":[1,2]'));
+  assert.equal(warnings.length, 0);
+  await show(chart({ data: [{ y: Array.from({ length: 400_000 }, (_, i) => i) }] }));
+  assert.match(warnings[0], /Plotly figure is 2\.\d MB/);
+});
+
+test("Plotly summary: axis titles, layout ranges, categories and several traces", () => {
+  assert.equal(
+    summarizePlotly({
+      data: [
+        { x: ["a", "b", "c"], y: [3, 1, 2], type: "bar", name: "sales" },
+        { x: ["a", "b", "c"], y: [2.5, 1.5, null] },
+      ],
+      layout: { title: "Sales", xaxis: { title: { text: "Region" } }, yaxis: { title: "Units", range: [0, 4] } },
+    }),
+    [
+      'Plotly bar, scatter chart "Sales": 2 traces, x="Region" (3 values), y="Units" (0 to 4)',
+      '  trace 1: bar "sales", 3 points',
+      "  trace 2: scatter, 3 points",
+    ].join("\n"),
+  );
+  assert.equal(
+    summarizePlotly({
+      data: [{ type: "scatter3d", x: [0, 1], y: [0, 1], z: [-1, 1] }],
+      layout: { scene: { zaxis: { title: { text: "Loss" } } } },
+    }),
+    'Plotly scatter3d chart: 1 trace, x (0 to 1), y (0 to 1), z="Loss" (-1 to 1)\n  trace 1: scatter3d, 2 points',
+  );
+  assert.equal(
+    summarizePlotly({ data: [{ type: "pie", values: [1, 2], labels: ["a", "b"] }] }),
+    "Plotly pie chart: 1 trace\n  trace 1: pie, 2 points",
+  );
+  assert.equal(
+    summarizePlotly({ data: [{ type: "heatmap", z: [[1, 2], [3, 40]] }] }),
+    "Plotly heatmap chart: 1 trace\n  trace 1: heatmap, 2 x 2 grid, z 1 to 40",
+  );
+  assert.equal(summarizePlotly({ data: [] }), "Plotly chart: 0 traces");
+  const many = summarizePlotly({ data: Array.from({ length: 12 }, () => ({ y: [1] })) });
+  assert.match(many, /^Plotly scatter chart: 12 traces, y \(1 to 1\)\n/);
+  assert.match(many, /\n {2}trace 10: scatter, 1 point\n {2}\.\.\. 2 more traces$/);
 });

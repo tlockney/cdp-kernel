@@ -4,6 +4,12 @@ export const LINKEDOM: string;
 export const WARN_BYTES: number;
 export const VEGA_CONFIG: Record<string, unknown>;
 
+export const PLOTLY_JS: string;
+export const PLOTLY_JS_INTEGRITY: string;
+
+export function isPlotlyFigure(value: unknown): boolean;
+export function summarizePlotly(figure: { data: Record<string, unknown>[]; layout?: Record<string, unknown> }): string;
+export function plotlyBundle(figure: { data: Record<string, unknown>[]; layout?: Record<string, unknown> }): Record<string, unknown>;
 export function isPlotModule(value: unknown): boolean;
 export function isSvgElement(value: unknown): boolean;
 export function isVegaSpec(spec: Record<string, unknown>): boolean;
