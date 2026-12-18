@@ -147,10 +147,6 @@ avoid the string altogether.
 
 ## Ready-made controls
 
-> [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release.
-
 For a slider, a drop-down or a color picker you don't need to write a view:
 `jupyter.controls` has them ready. Each is a widget like the counter above:
 display it to show it, read it with `get("value")`, change it with

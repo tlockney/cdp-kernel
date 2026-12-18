@@ -6,6 +6,8 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+## 0.20.0 (2026-12-18)
+
 - `jupyter.chart` takes a Plotly figure (`{ data, layout }` whose `data`
   is an array of trace objects, with none of a Vega-Lite spec's keys) and
   sends it as `application/vnd.plotly.v1+json`, with an HTML form that

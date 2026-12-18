@@ -16,10 +16,6 @@
     change reruns the function (changes that arrive while it runs are
     coalesced into one more run);
   - there is no `fixed`: leave a value out of the controls and close over it.
-
-  > [!NOTE]
-  > **Unreleased.** `jupyter.controls` is available only from a build of
-  > `main` (HEAD), not in the latest release.
 - Typed completion and inspection
   ([Inspection and completion](notebooks.md#inspection-completion-and-history))
   have limits:
