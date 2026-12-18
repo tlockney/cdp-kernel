@@ -169,10 +169,6 @@ frontends render SVG output as an image, which requires it.
 
 #### Math (TeX)
 
-> [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release.
-
 `jupyter.tex` displays math written in TeX. It takes a template literal, or
 a plain call with one string or one value that has a `toTeX()` method.
 Interpolated values are inserted as is, without escaping. The template's raw
@@ -367,10 +363,6 @@ For type checking, see [Editor types](editor-types.md): only
 `jupyter.$display` carries the precise method type.
 
 ### Display math from a symbolic library
-
-> [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release.
 
 A symbolic library such as [nerdamer](https://nerdamer.com) returns
 expression objects that have a `toTeX()` method. Give their shared prototype a
@@ -905,11 +897,6 @@ reported, including one sent after the `interrupt_reply` but before the
 cell's `execute_reply`. Other queued messages (`comm_msg`, `kernel_info_request`,
 completions) still run. The deprecated `interrupt_request` on the shell
 channel is handled in order, so it doesn't abort cells sent after it.
-
-> [!NOTE]
-> **Unreleased.** Available only from a build of `main` (HEAD), not in
-> the latest release. In 0.19.0 an interrupt with no cell running leaves
-> the queued cells to run.
 
 ### Asking for input: `prompt` and `confirm`
 
