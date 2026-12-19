@@ -11,7 +11,12 @@ export const PLOTLY_JS_INTEGRITY = "sha384-2dY9TdhIWbG8s33TJPPNN2Yo8Bn2ix8Ju4MmH
 
 interface PlotlyGlobal {
   newPlot(el: HTMLElement, data: unknown, layout: unknown, config: unknown): Promise<unknown>;
+  purge(el: HTMLElement): void;
 }
+
+// Plots drawn so far. With responsive: true each one holds a resize handler,
+// so a plot whose page has gone (a route change) is purged to release it.
+const drawn = new Set<HTMLElement>();
 
 let loading: Promise<PlotlyGlobal> | undefined;
 
@@ -37,7 +42,19 @@ function loadPlotly(): Promise<PlotlyGlobal> {
   return loading;
 }
 
+function purgeGone() {
+  const Plotly = (globalThis as { Plotly?: PlotlyGlobal }).Plotly;
+  for (const el of drawn) {
+    if (el.isConnected) continue;
+    drawn.delete(el);
+    try {
+      Plotly?.purge(el);
+    } catch {}
+  }
+}
+
 export async function drawPlotly(root: ParentNode = document) {
+  purgeGone();
   const figures = [...root.querySelectorAll<HTMLElement>(".nb-plotly:not([data-drawn])")];
   if (!figures.length) return;
   let Plotly: PlotlyGlobal;
@@ -52,6 +69,7 @@ export async function drawPlotly(root: ParentNode = document) {
     try {
       const { data, layout } = JSON.parse(el.dataset.figure!);
       await Plotly.newPlot(el, data, layout ?? {}, { responsive: true, displaylogo: false });
+      drawn.add(el);
       el.classList.add("nb-plotly-drawn"); // hides the summary (custom.css)
     } catch (e) {
       console.warn("Couldn't draw a Plotly figure:", e);

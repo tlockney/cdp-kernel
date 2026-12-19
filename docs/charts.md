@@ -114,13 +114,14 @@ const months = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 jupyter.chart({
   title: "Bug reports by severity",
   data: { values: months.flatMap((month, i) =>
-    severities.map((severity, k) => ({ month, severity, reports: Math.round(14 - 2 * k + 4 * Math.sin(i + k * 2)) }))) },
+    severities.map((severity, k) => ({ month, severity, rank: k, reports: Math.round(14 - 2 * k + 4 * Math.sin(i + k * 2)) }))) },
   mark: "bar",
   width: { step: 36 },
   encoding: {
     x: { field: "month", type: "ordinal", sort: months, axis: { labelAngle: 0 }, title: null },
     y: { field: "reports", type: "quantitative", title: "Reports" },
     color: { field: "severity", type: "nominal", sort: severities },
+    order: { field: "rank", type: "quantitative", sort: "ascending" },
   },
 });
 ```
@@ -131,21 +132,21 @@ Follow several series through time. A field of type `temporal` makes a
 date axis with sensible ticks.
 
 ```ts cell
-const runtimes = ["node", "deno", "bun"];
-const dailyRuns = Array.from({ length: 30 }, (_, i) => i).flatMap((i) =>
-  runtimes.map((runtime, k) => ({
+const telescopes = ["Telescope A", "Telescope B", "Telescope C"];
+const dailyObservations = Array.from({ length: 30 }, (_, i) => i).flatMap((i) =>
+  telescopes.map((telescope, k) => ({
     date: day("2026-11-01", i),
-    runtime,
-    runs: Math.round(120 / (k + 1) + 3 * i / (k + 1) + normal(0, 6)),
+    telescope,
+    observations: Math.round(120 / (k + 1) + 3 * i / (k + 1) + normal(0, 6)),
   })));
 jupyter.chart({
-  title: "Notebook runs per day",
-  data: { values: dailyRuns },
+  title: "Observations per night",
+  data: { values: dailyObservations },
   mark: { type: "line", strokeWidth: 2 },
   encoding: {
     x: { field: "date", type: "temporal", axis: { format: "%d %b", tickCount: 6 }, title: null },
-    y: { field: "runs", type: "quantitative", title: "Runs" },
-    color: { field: "runtime", type: "nominal" },
+    y: { field: "observations", type: "quantitative", title: "Observations" },
+    color: { field: "telescope", type: "nominal" },
   },
 });
 ```
@@ -252,17 +253,17 @@ Compare how values spread across groups: the median, the middle half, and
 the points beyond.
 
 ```ts cell
-const buildTimes = ["node", "deno", "bun", "workerd"].flatMap((runtime, k) =>
-  Array.from({ length: 24 }, () => ({ runtime, seconds: round(Math.exp(normal(3.2 - 0.25 * k, 0.25 + 0.05 * k)), 1) })));
+const readoutTimes = ["Camera A", "Camera B", "Camera C", "Camera D"].flatMap((camera, k) =>
+  Array.from({ length: 24 }, () => ({ camera, seconds: round(Math.exp(normal(3.2 - 0.25 * k, 0.25 + 0.05 * k)), 1) })));
 jupyter.chart({
-  title: "Test run time by runtime",
-  data: { values: buildTimes },
+  title: "Readout time by camera",
+  data: { values: readoutTimes },
   mark: { type: "boxplot", extent: 1.5 },
   width: { step: 60 },
   encoding: {
-    x: { field: "runtime", type: "nominal", title: null, axis: { labelAngle: 0 } },
+    x: { field: "camera", type: "nominal", title: null, axis: { labelAngle: 0 } },
     y: { field: "seconds", type: "quantitative", title: "Seconds" },
-    color: { field: "runtime", type: "nominal", legend: null },
+    color: { field: "camera", type: "nominal", legend: null },
   },
 });
 ```
@@ -274,17 +275,17 @@ an `innerRadius` leaves the hole.
 
 ```ts cell
 jupyter.chart({
-  title: "Where the notebooks run",
+  title: "Where the observing time goes",
   data: { values: [
-    { runtime: "node", notebooks: 54 },
-    { runtime: "deno", notebooks: 27 },
-    { runtime: "bun", notebooks: 11 },
-    { runtime: "workerd", notebooks: 8 },
+    { use: "Survey", hours: 540 },
+    { use: "Follow-up", hours: 270 },
+    { use: "Calibration", hours: 110 },
+    { use: "Maintenance", hours: 80 },
   ] },
   mark: { type: "arc", innerRadius: 55, outerRadius: 100, stroke: "#fff" },
   encoding: {
-    theta: { field: "notebooks", type: "quantitative", stack: true },
-    color: { field: "runtime", type: "nominal", sort: { field: "notebooks", order: "descending" } },
+    theta: { field: "hours", type: "quantitative", stack: true },
+    color: { field: "use", type: "nominal", sort: { field: "hours", order: "descending" } },
   },
 });
 ```
@@ -329,16 +330,16 @@ Draw the same chart once for each value of a field, on shared axes.
 
 ```ts cell
 jupyter.chart({
-  title: "Notebook runs per day, by runtime",
-  data: { values: dailyRuns },
-  facet: { field: "runtime", type: "nominal", columns: 3, title: null },
+  title: "Observations per night, by telescope",
+  data: { values: dailyObservations },
+  facet: { field: "telescope", type: "nominal", columns: 3, title: null },
   spec: {
     width: 150,
     height: 110,
     mark: "area",
     encoding: {
       x: { field: "date", type: "temporal", axis: { format: "%d %b", tickCount: 3 }, title: null },
-      y: { field: "runs", type: "quantitative", title: "Runs" },
+      y: { field: "observations", type: "quantitative", title: "Observations" },
     },
   },
 });
@@ -478,6 +479,7 @@ chart of changes needs.
 ```ts cell
 let level = 0;
 const drift = Array.from({ length: 60 }, (_, i) => ({ week: i + 1, change: round((level += normal(0, 1.2) - 0.05), 2) }));
+const low = drift.reduce((a, b) => (b.change < a.change ? b : a));
 jupyter.chart(Plot, {
   title: "Change in open issues since the start of the year",
   x: { label: "Week" },
@@ -485,6 +487,8 @@ jupyter.chart(Plot, {
   marks: [
     Plot.ruleY([0]),
     Plot.lineY(drift, { x: "week", y: "change", stroke: "#2a6fdb", strokeWidth: 2 }),
+    Plot.text([low], { x: "week", y: "change", text: (d) => `Low: ${d.change} in week ${d.week}`, textAnchor: "end", dx: -8, dy: -8, fontWeight: "bold" }),
+    Plot.dot([low], { x: "week", y: "change", fill: "#d1495b" }),
   ],
 });
 ```
@@ -573,21 +577,21 @@ For a color field of categories, `legend: true` draws swatches into the
 SVG. `legend: "swatches"` forces them and `"ramp"` forces a ramp.
 
 ```ts cell
-const sizes = [
-  { runtime: "node", size: 38, kind: "kernel" },
-  { runtime: "deno", size: 41, kind: "kernel" },
-  { runtime: "bun", size: 36, kind: "kernel" },
-  { runtime: "workerd", size: 29, kind: "bundle" },
-  { runtime: "celld", size: 27, kind: "bundle" },
-  { runtime: "browser", size: 22, kind: "bundle" },
+const apertures = [
+  { telescope: "Scope A", cm: 38, kind: "reflector" },
+  { telescope: "Scope B", cm: 41, kind: "reflector" },
+  { telescope: "Scope C", cm: 36, kind: "reflector" },
+  { telescope: "Scope D", cm: 29, kind: "refractor" },
+  { telescope: "Scope E", cm: 27, kind: "refractor" },
+  { telescope: "Scope F", cm: 22, kind: "refractor" },
 ];
 jupyter.chart(Plot, {
-  title: "Size of the runtime adapter",
-  color: { legend: "swatches", domain: ["kernel", "bundle"] },
+  title: "Aperture of each telescope",
+  color: { legend: "swatches", domain: ["reflector", "refractor"] },
   x: { label: null },
-  y: { label: "Kilobytes", grid: true },
+  y: { label: "Centimetres", grid: true },
   marks: [
-    Plot.barY(sizes, { x: "runtime", y: "size", fill: "kind", sort: { x: "-y" } }),
+    Plot.barY(apertures, { x: "telescope", y: "cm", fill: "kind", sort: { x: "-y" } }),
     Plot.ruleY([0]),
   ],
 });
@@ -617,7 +621,8 @@ jupyter.chart(Plot, {
 
 A [Vega](https://vega.github.io/vega/) spec is the lower level under
 Vega-Lite: you write the scales, axes and marks yourself. `jupyter.chart`
-tells it by its `$schema` or its `marks`.
+tells it by its `$schema`, which a Vega spec needs
+(`https://vega.github.io/schema/vega/v5.json`).
 
 ### A bar chart in Vega
 
@@ -719,6 +724,7 @@ jupyter.chart({
     y: field,
     z: field.map((y) => field.map((x) => round(peak(x, y, -1, -1, 1.2) + 0.7 * peak(x, y, 1.5, 1, 0.8), 3))),
     colorscale: "Blues",
+    reversescale: true,
     contours: { coloring: "heatmap", showlabels: true },
   }],
   layout: { title: { text: "Two peaks" }, height: 420, xaxis: { title: { text: "x" } }, yaxis: { title: { text: "y" } } },
@@ -730,14 +736,14 @@ jupyter.chart({
 A radar chart, with one value on each axis around a circle.
 
 ```ts cell
-const axes = ["Startup", "Throughput", "Memory", "Compatibility", "Tooling", "Startup"];
+const axes = ["Range", "Power", "Mass", "Resilience", "Cost", "Range"];
 jupyter.chart({
   data: [
-    { type: "scatterpolar", name: "node", fill: "toself", r: [3, 4, 3, 5, 5, 3], theta: axes },
-    { type: "scatterpolar", name: "bun", fill: "toself", r: [5, 5, 4, 3, 3, 5], theta: axes },
+    { type: "scatterpolar", name: "Probe A", fill: "toself", r: [3, 4, 3, 5, 5, 3], theta: axes },
+    { type: "scatterpolar", name: "Probe B", fill: "toself", r: [5, 5, 4, 3, 3, 5], theta: axes },
   ],
   layout: {
-    title: { text: "Two runtimes, scored 0 to 5" },
+    title: { text: "Two probe designs, scored 0 to 5" },
     polar: { radialaxis: { visible: true, range: [0, 5] } },
     height: 420,
   },
@@ -752,12 +758,12 @@ Nested parts of a whole, as rings. The same data works as a `treemap`.
 jupyter.chart({
   data: [{
     type: "sunburst",
-    labels: ["cdp-kernel", "src", "runtime", "docs", "kernel", "display", "chart", "sql", "guides", "reference"],
-    parents: ["", "cdp-kernel", "cdp-kernel", "cdp-kernel", "src", "src", "runtime", "runtime", "docs", "docs"],
-    values: [0, 0, 0, 0, 60, 25, 18, 12, 40, 22],
+    labels: ["Mission", "Spacecraft", "Ground", "Science", "Bus", "Power", "Comms", "Operations", "Imager", "Spectrometer"],
+    parents: ["", "Mission", "Mission", "Mission", "Spacecraft", "Spacecraft", "Ground", "Ground", "Science", "Science"],
+    values: [0, 0, 0, 0, 30, 20, 12, 22, 25, 15],
     branchvalues: "remainder",
   }],
-  layout: { title: { text: "Lines of code, by folder" }, height: 460, margin: { l: 0, r: 0, b: 0, t: 40 } },
+  layout: { title: { text: "Budget of a made-up mission, in millions" }, height: 460, margin: { l: 0, r: 0, b: 0, t: 40 } },
 });
 ```
 
@@ -783,12 +789,16 @@ jupyter.chart({
 **Aggregate before you chart.** Every point of a chart is in the notebook,
 and a chart past 2 MB of SVG logs a warning. Let DuckDB do the counting
 with [`jupyter.sql`](jupyter-api.md#sql-with-duckdb), and chart what comes
-back: 200,000 events become 24 bars.
+back: 200,000 events become 24 bars. These events are made by a formula, so
+they are the same on every build, and they bunch around midday.
 
 ```ts cell
 const { rows: perHour } = await jupyter.sql`
-  select range % 24 as hour, count(*) as events
-  from range(200000)
+  select cast(floor(24 * (u1 + u2) / 2) as integer) as hour, count(*) as events
+  from (
+    select (range * 7919 % 10007) / 10007.0 as u1,
+           (range * 104729 % 10009) / 10009.0 as u2
+    from range(200000))
   group by hour
   order by hour`;
 jupyter.chart({

@@ -765,7 +765,7 @@ celld bundle a cell's imports before it runs, so `jupyter.chart` can't
 draw Vega-Lite or Plot there; a Plotly figure loads nothing in the kernel
 and works on every runtime.
 
-#### 3D plots
+#### 3D plots {#3d-plots}
 
 Vega-Lite and Observable Plot draw in two dimensions. For a surface, such
 as a function of two variables f(x, y) = 2x^3 + 3y^3 or a loss surface,
