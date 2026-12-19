@@ -25,6 +25,8 @@ Guides for day-to-day use, once you've run a first notebook.
 - [The `jupyter` namespace](jupyter-api.md): rich output (Markdown, HTML,
   SVG, images, charts, tables), custom display, `prompt` and `confirm`,
   and running notebooks written for Deno.
+- [Chart gallery](charts.md): Vega-Lite, Vega, Observable Plot and Plotly
+  charts drawn by `jupyter.chart`, with their code and output.
 - [Choosing a runtime](runtimes.md): what differs between the runtimes,
   and Workers projects.
 - [Widgets and comms](widgets.md): interactive [anywidget](https://github.com/manzt/anywidget)-style widgets and

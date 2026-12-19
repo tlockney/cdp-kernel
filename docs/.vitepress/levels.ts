@@ -43,6 +43,7 @@ export function groups(site: string): Group[] {
         { text: "Switching to cdp-kernel", link: "/switching" },
         { text: "Writing notebooks", link: "/notebooks" },
         { text: "The jupyter namespace", link: "/jupyter-api" },
+        { text: "Chart gallery", link: "/charts" },
         { text: "Choosing a runtime", link: "/runtimes" },
         { text: "Widgets and comms", link: "/widgets" },
         { text: "Debugger", link: "/debugger" },

@@ -6,6 +6,9 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- docs: chart gallery page with 29 chart examples, Plotly outputs drawn on the docs
+  site ([#600](https://github.com/tlockney/cdp-kernel/issues/600)).
+
 ## 0.20.0 (2026-12-18)
 
 - `jupyter.chart` takes a Plotly figure (`{ data, layout }` whose `data`

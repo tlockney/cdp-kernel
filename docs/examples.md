@@ -30,6 +30,9 @@ cdp-kernel kernel installed ([Getting started](getting-started.md)).
   web, and Vega-Lite and Observable Plot charts drawn as SVG. Runs on
   `cdp-node`.
 
+For one example of each kind of chart `jupyter.chart` draws, see the
+[chart gallery](charts.md).
+
 Ganymede's site also shows two
 [agent journals](https://ganymede-server.com/docs/examples#agent-journals):
 notebooks Claude Code kept as it worked, run on `cdp-node`, with the
