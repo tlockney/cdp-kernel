@@ -690,6 +690,8 @@ for anything the tag doesn't cover. workerd and celld have no DuckDB.
 
 ### Charts
 
+For a wide range of charts, each with its code and output, see the [chart gallery](charts.md).
+
 `jupyter.chart` draws a chart in the kernel and shows it as one SVG, with
 its title and legend inside, plus a text summary for readers that can't
 see it (an agent, `jupyter console`, a notebook converted to text). The
@@ -822,7 +824,7 @@ Where each form shows:
 | VS Code | The Plotly form, with the [Jupyter Notebook Renderers](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter-renderers) extension that comes with the Jupyter extension. |
 | The Ganymede apps | The HTML form. The apps have no Plotly renderer. They show HTML in a sandboxed frame, run its scripts when the notebook is trusted, and need network access to reach the CDN. |
 | An agent, `jupyter console`, a notebook converted to text | The text summary. |
-| This page | The text summary: the page doesn't run output scripts. |
+| This page | The Plotly form, drawn by plotly.js from its CDN. The text summary shows if that fails to load. |
 
 To choose the forms yourself, for example to write your own summary or
 load plotly.js from somewhere else, send the bundle with

@@ -15,13 +15,30 @@ const render = (data: Record<string, unknown>) => renderOutput(md, display(data)
 // What a Plotly bundle's HTML form is: a placeholder div and scripts.
 const plotlyHTML = `<div id="p"></div><script>Plotly.newPlot("p", [], {});</script>`;
 
-test("a Plotly bundle shows its text/plain: the HTML is only a placeholder and scripts", () => {
+test("a Plotly bundle renders .nb-plotly with the escaped figure and the summary", () => {
+  const figure = { data: [{ type: "surface" }], layout: { title: { text: `a "quoted" <b> & title` } } };
   const out = render({
-    "application/vnd.plotly.v1+json": { data: [] },
+    "application/vnd.plotly.v1+json": figure,
     "text/html": plotlyHTML,
     "text/plain": "Surface plot of f(x, y)",
   });
-  assert.equal(out, `<pre class="nb-stream">Surface plot of f(x, y)</pre>`);
+  assert.match(out, /^<div class="nb-plotly" data-figure="[^"<>]*"><\/div><pre class="nb-stream nb-plotly-summary">Surface plot of f\(x, y\)<\/pre>$/);
+  // The attribute decodes back to the figure, so nothing was lost or left raw.
+  const attr = out.match(/data-figure="([^"]*)"/)![1];
+  const decoded = attr.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(Number(c)));
+  assert.deepEqual(JSON.parse(decoded), figure);
+  assert.ok(!out.includes("<script"));
+});
+
+test("a bundle with only text/plain is unchanged", () => {
+  assert.equal(render({ "text/plain": "hello" }), `<pre class="nb-stream">hello</pre>`);
+});
+
+test("the docs theme loads the same plotly.js, with the same hash, as jupyter.chart", async () => {
+  const theme = await import("../docs/.vitepress/theme/plotly.ts");
+  const runtime = await import("../runtime/chart.mjs");
+  assert.equal(theme.PLOTLY_JS, runtime.PLOTLY_JS);
+  assert.equal(theme.PLOTLY_JS_INTEGRITY, runtime.PLOTLY_JS_INTEGRITY);
 });
 
 test("HTML with no script and nothing visible still shows as HTML", () => {
@@ -32,7 +49,7 @@ test("HTML with no script and nothing visible still shows as HTML", () => {
 
 test("script-only HTML with no other type shows as the HTML wrapper", () => {
   // Without the "has another type" condition this would render "".
-  const out = render({ "text/html": plotlyHTML, "application/vnd.plotly.v1+json": { data: [] } });
+  const out = render({ "text/html": plotlyHTML, "application/x-unknown": {} });
   assert.equal(out, `<div class="nb-html"><div id="p"></div></div>`);
 });
 

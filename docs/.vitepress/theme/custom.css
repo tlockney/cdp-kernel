@@ -157,6 +157,10 @@
 .ansi-cyan { color: var(--vp-c-brand-1); }
 .nb-note { margin: 0; font-size: 0.875rem; font-style: italic; color: var(--vp-c-text-2); }
 .nb-vega { min-height: 2rem; }
+/* Plotly draws dark text for a light page, so it sits on the same light
+   panel as SVG output in dark mode. The text summary shows until it draws. */
+.nb-plotly-drawn { background: #fff; padding: 0.5rem; border-radius: 4px; }
+.nb-plotly-drawn + .nb-plotly-summary { display: none; }
 /* Tables and headings in output: compact, and smaller than the page's own. */
 .vp-doc .nb-output table { margin: 0.25rem 0; font-size: 0.8125rem; line-height: 1.4; }
 .vp-doc .nb-output th, .vp-doc .nb-output td { padding: 0.3rem 0.7rem; }

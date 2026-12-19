@@ -1,0 +1,60 @@
+// Draws the Plotly figures that notebook outputs carry
+// (notebook.ts renders them as <div class="nb-plotly" data-figure="...">
+// followed by their text summary). plotly.js loads from its CDN, only on
+// pages that have a figure. Until it draws, and if it can't load, the
+// summary stays visible.
+
+// Copied from runtime/chart.mjs (PLOTLY_JS, PLOTLY_JS_INTEGRITY), which the
+// theme build doesn't import. test/docs-render.test.ts checks they match.
+export const PLOTLY_JS = "https://cdn.plot.ly/plotly-4.3.1.min.js";
+export const PLOTLY_JS_INTEGRITY = "sha384-2dY9TdhIWbG8s33TJPPNN2Yo8Bn2ix8Ju4MmH3wjMYGsISIpKhitUz5QB1NO15i4";
+
+interface PlotlyGlobal {
+  newPlot(el: HTMLElement, data: unknown, layout: unknown, config: unknown): Promise<unknown>;
+}
+
+let loading: Promise<PlotlyGlobal> | undefined;
+
+/** plotly.js, loaded once per page. A failed load isn't kept, so the next draw retries. */
+function loadPlotly(): Promise<PlotlyGlobal> {
+  const loaded = (globalThis as { Plotly?: PlotlyGlobal }).Plotly;
+  if (loaded) return Promise.resolve(loaded);
+  loading ??= new Promise<PlotlyGlobal>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = PLOTLY_JS;
+    script.integrity = PLOTLY_JS_INTEGRITY;
+    script.crossOrigin = "anonymous";
+    script.addEventListener("load", () => resolve((globalThis as unknown as { Plotly: PlotlyGlobal }).Plotly));
+    script.addEventListener("error", () => {
+      script.remove();
+      reject(new Error("couldn't load plotly.js"));
+    });
+    document.head.appendChild(script);
+  }).catch((e) => {
+    loading = undefined;
+    throw e;
+  });
+  return loading;
+}
+
+export async function drawPlotly(root: ParentNode = document) {
+  const figures = [...root.querySelectorAll<HTMLElement>(".nb-plotly:not([data-drawn])")];
+  if (!figures.length) return;
+  let Plotly: PlotlyGlobal;
+  try {
+    Plotly = await loadPlotly();
+  } catch {
+    return; // the summary stays
+  }
+  for (const el of figures) {
+    if (el.dataset.drawn !== undefined) continue;
+    el.dataset.drawn = "";
+    try {
+      const { data, layout } = JSON.parse(el.dataset.figure!);
+      await Plotly.newPlot(el, data, layout ?? {}, { responsive: true, displaylogo: false });
+      el.classList.add("nb-plotly-drawn"); // hides the summary (custom.css)
+    } catch (e) {
+      console.warn("Couldn't draw a Plotly figure:", e);
+    }
+  }
+}

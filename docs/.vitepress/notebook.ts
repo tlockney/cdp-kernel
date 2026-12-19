@@ -132,7 +132,7 @@ const dataURI = (mime: string, data: string) => `data:${mime};base64,${data.repl
 
 /** The types below text/html that renderOutput can show. */
 const otherMimes = ["image/svg+xml", "image/png", "image/jpeg", "image/gif", "application/vnd.vegalite.v5+json",
-  "application/vnd.vegalite.v4+json", "application/vnd.jupyter.widget-view+json", "text/markdown", "application/json",
+  "application/vnd.vegalite.v4+json", "application/vnd.plotly.v1+json", "application/vnd.jupyter.widget-view+json", "text/markdown", "application/json",
   "text/plain"];
 
 /** One output as HTML, choosing the richest type a browser can show. */
@@ -179,6 +179,15 @@ export function renderOutput(md: MarkdownIt, output: Output, env: unknown, widge
   if (vega !== undefined) {
     // Drawn in the browser by the theme (theme/vega.ts), from this spec.
     return `<div class="nb-vega" data-spec="${escapeHTML(JSON.stringify(vega))}"></div>`;
+  }
+  const plotly = get("application/vnd.plotly.v1+json");
+  if (plotly !== undefined) {
+    // Drawn in the browser by the theme (theme/plotly.ts), from this figure.
+    // The text summary stays under it, for a failed load; the theme hides
+    // it once the chart draws.
+    const summary = get("text/plain");
+    const text = typeof summary === "string" ? `<pre class="nb-stream nb-plotly-summary">${ansiToHTML(summary)}</pre>` : "";
+    return `<div class="nb-plotly" data-figure="${escapeHTML(JSON.stringify(plotly))}"></div>${text}`;
   }
   const view = get("application/vnd.jupyter.widget-view+json") as { model_id?: string } | undefined;
   if (view !== undefined) {
