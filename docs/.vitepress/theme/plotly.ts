@@ -78,7 +78,10 @@ export async function drawPlotly(root: ParentNode = document) {
       el.classList.add("nb-plotly-drawn"); // hides the summary (custom.css)
       el.appendChild(plot);
       drawn.add(plot);
-      await Plotly.newPlot(plot, data, layout ?? {}, { responsive: true, displaylogo: false });
+      // On a touch screen the modebar stays up and covers the title, and
+      // its zoom and pan buttons do nothing touch gestures don't.
+      const touch = globalThis.matchMedia?.("(hover: none)").matches ?? false;
+      await Plotly.newPlot(plot, data, layout ?? {}, { responsive: true, displaylogo: false, displayModeBar: !touch });
     } catch (e) {
       console.warn("Couldn't draw a Plotly figure:", e);
       drawn.delete(plot);
