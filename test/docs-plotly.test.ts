@@ -85,10 +85,16 @@ function stubDocument(outcome: () => "load" | "error") {
   return scripts;
 }
 
-const calls: { el: StubDiv; data: unknown; layout: unknown; config: unknown }[] = [];
+// panelDrawn and attached are what the panel looked like when newPlot ran, which is when Plotly measures.
+const calls: { el: StubDiv; data: unknown; layout: unknown; config: unknown; panelDrawn: boolean; attached: boolean }[] = [];
 const purged: StubDiv[] = [];
 const plotly = {
-  newPlot: async (el: StubDiv, data: unknown, layout: unknown, config: unknown) => void calls.push({ el, data, layout, config }),
+  newPlot: async (el: StubDiv, data: unknown, layout: unknown, config: unknown) =>
+    void calls.push({
+      el, data, layout, config,
+      panelDrawn: !!el.parent?.classList.has("nb-plotly-drawn"),
+      attached: !!el.parent?.children.includes(el),
+    }),
   purge: (el: StubDiv) => void purged.push(el),
 };
 
@@ -122,8 +128,17 @@ test("a loaded plotly.js draws each figure and marks it drawn", async () => {
     assert.notEqual(calls[i].el, el);
     assert.deepEqual(calls[i].data, figure.data);
     assert.deepEqual(calls[i].layout, figure.layout);
-    assert.deepEqual(calls[i].config, { responsive: true, displaylogo: false, displayModeBar: true });
+    assert.deepEqual(calls[i].config, { responsive: true, displaylogo: false, displayModeBar: "hover" });
+    assert.ok(calls[i].panelDrawn, "the panel is marked drawn before newPlot measures the div");
+    assert.ok(calls[i].attached, "the div is attached to the panel before newPlot measures it");
   }
+});
+
+test("on a desktop the modebar shows on hover only, not always over the title", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  await drawPlotly(rootOf([figureEl({ data: [] })]));
+  assert.equal((calls[0].config as { displayModeBar?: unknown }).displayModeBar, "hover");
 });
 
 test("on a touch screen the modebar is off, so it can't cover the title", async () => {
@@ -223,5 +238,21 @@ test("a figure that fails to draw is left as it was, with no empty panel", async
     console.warn = warn;
   }
   assert.ok(!els[0].classList.has("nb-plotly-drawn"), "not marked drawn, so the summary stays");
+  assert.equal(els[0].children.length, 1, "a div was attached");
   assert.ok(els[0].children.every((c) => c.removed), "the inner div is removed");
+  assert.deepEqual(purged, [els[0].children[0]], "the failed div is purged, so Plotly releases its resize handler");
+});
+
+test("a figure that left the page while plotly.js loaded isn't drawn", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  const gone = figureEl({ data: [] });
+  const kept = figureEl({ data: [] });
+  const drawing = drawPlotly(rootOf([gone, kept]));
+  gone.isConnected = false; // before the script settles (a microtask)
+  await drawing;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].el, kept.children[0]);
+  assert.equal(gone.children.length, 0);
+  assert.equal(gone.dataset.drawn, undefined);
 });

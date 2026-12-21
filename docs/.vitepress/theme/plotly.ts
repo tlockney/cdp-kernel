@@ -64,13 +64,14 @@ export async function drawPlotly(root: ParentNode = document) {
     return; // the summary stays
   }
   for (const el of figures) {
-    if (el.dataset.drawn !== undefined) continue;
+    // The page may have changed while plotly.js loaded.
+    if (!el.isConnected || el.dataset.drawn !== undefined) continue;
     el.dataset.drawn = "";
     // Plotly sizes a plot from its element, padding and border included, and a
     // plot in a padded element grows it without limit. So the panel (el) keeps
     // the padding and Plotly gets a bare inner div, whose width is the panel's
-    // content width. The panel is marked drawn first (custom.css) so the inner
-    // div has that width when Plotly measures it; a failed draw undoes it.
+    // content width. The panel is marked drawn and the div attached before
+    // newPlot measures it (custom.css); a failed draw undoes both.
     const plot = document.createElement("div");
     plot.className = "nb-plotly-plot";
     try {
@@ -78,12 +79,20 @@ export async function drawPlotly(root: ParentNode = document) {
       el.classList.add("nb-plotly-drawn"); // hides the summary (custom.css)
       el.appendChild(plot);
       drawn.add(plot);
-      // On a touch screen the modebar stays up and covers the title, and
-      // its zoom and pan buttons do nothing touch gestures don't.
+      // On a touch screen the modebar can't hide on hover, so it stays up and
+      // covers the title. Phones lose its zoom and pan (touch gestures do
+      // those) and its download and reset buttons.
       const touch = globalThis.matchMedia?.("(hover: none)").matches ?? false;
-      await Plotly.newPlot(plot, data, layout ?? {}, { responsive: true, displaylogo: false, displayModeBar: !touch });
+      await Plotly.newPlot(plot, data, layout ?? {}, {
+        responsive: true,
+        displaylogo: false,
+        displayModeBar: touch ? false : "hover",
+      });
     } catch (e) {
       console.warn("Couldn't draw a Plotly figure:", e);
+      try {
+        Plotly.purge(plot);
+      } catch {}
       drawn.delete(plot);
       plot.remove();
       el.classList.remove("nb-plotly-drawn");
