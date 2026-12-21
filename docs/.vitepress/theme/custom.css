@@ -158,8 +158,13 @@
 .nb-note { margin: 0; font-size: 0.875rem; font-style: italic; color: var(--vp-c-text-2); }
 .nb-vega { min-height: 2rem; }
 /* Plotly draws dark text for a light page, so it sits on the same light
-   panel as SVG output in dark mode. The text summary shows until it draws. */
-.nb-plotly-drawn { background: #fff; padding: 0.5rem; border-radius: 4px; }
+   panel as SVG output in dark mode. The text summary shows until it draws.
+   overflow: hidden guards against overshoot if Plotly measures the plot
+   before the padding applies. */
+.nb-plotly-drawn { background: #fff; padding: 0.5rem; border-radius: 4px; overflow: hidden; }
+/* Plotly draws in a bare inner div (.nb-plotly-plot: no padding or border,
+   which Plotly counts in its size and the plot would grow), inside the
+   padded panel. The div needs no rule: a block fills the panel's content width. */
 .nb-plotly-drawn + .nb-plotly-summary { display: none; }
 /* Tables and headings in output: compact, and smaller than the page's own. */
 .vp-doc .nb-output table { margin: 0.25rem 0; font-size: 0.8125rem; line-height: 1.4; }

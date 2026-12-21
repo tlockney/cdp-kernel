@@ -6,11 +6,21 @@ import assert from "node:assert/strict";
 
 interface StubEl {
   dataset: { figure: string; drawn?: string };
-  classList: { add(c: string): void; has(c: string): boolean };
+  classList: { add(c: string): void; remove(c: string): void; has(c: string): boolean };
   isConnected: boolean;
+  children: StubDiv[];
+  appendChild(c: StubDiv): void;
+}
+interface StubDiv {
+  className: string;
+  parent?: StubEl;
+  removed: boolean;
+  readonly isConnected: boolean;
+  remove(): void;
 }
 interface StubScript {
   src?: string;
+  crossOrigin?: string;
   removed: boolean;
   listeners: Record<string, () => void>;
   addEventListener(type: string, fn: () => void): void;
@@ -24,8 +34,18 @@ function figureEl(figure: unknown): StubEl {
   const classes = new Set<string>();
   return {
     dataset: { figure: JSON.stringify(figure) },
-    classList: { add: (c) => void classes.add(c), has: (c) => classes.has(c) },
+    classList: { add: (c) => void classes.add(c), remove: (c) => void classes.delete(c), has: (c) => classes.has(c) },
     isConnected: true,
+    children: [],
+    appendChild(c) { c.parent = this; this.children.push(c); },
+  };
+}
+function stubDiv(): StubDiv {
+  return {
+    className: "",
+    removed: false,
+    get isConnected() { return !this.removed && !!this.parent?.isConnected; },
+    remove() { this.removed = true; },
   };
 }
 // A root whose query honours the ":not([data-drawn])" in drawPlotly's selector.
@@ -41,6 +61,7 @@ function stubDocument(outcome: () => "load" | "error") {
   const scripts: StubScript[] = [];
   g.document = {
     createElement(tag: string) {
+      if (tag === "div") return stubDiv();
       assert.equal(tag, "script");
       const s: StubScript = {
         removed: false,
@@ -64,11 +85,17 @@ function stubDocument(outcome: () => "load" | "error") {
   return scripts;
 }
 
-const calls: { el: StubEl; data: unknown; layout: unknown; config: unknown }[] = [];
-const purged: StubEl[] = [];
+// panelDrawn and attached are what the panel looked like when newPlot ran, which is when Plotly measures.
+const calls: { el: StubDiv; data: unknown; layout: unknown; config: unknown; panelDrawn: boolean; attached: boolean }[] = [];
+const purged: StubDiv[] = [];
 const plotly = {
-  newPlot: async (el: StubEl, data: unknown, layout: unknown, config: unknown) => void calls.push({ el, data, layout, config }),
-  purge: (el: StubEl) => void purged.push(el),
+  newPlot: async (el: StubDiv, data: unknown, layout: unknown, config: unknown) =>
+    void calls.push({
+      el, data, layout, config,
+      panelDrawn: !!el.parent?.classList.has("nb-plotly-drawn"),
+      attached: !!el.parent?.children.includes(el),
+    }),
+  purge: (el: StubDiv) => void purged.push(el),
 };
 
 afterEach(() => {
@@ -90,15 +117,42 @@ test("a loaded plotly.js draws each figure and marks it drawn", async () => {
   const els = [figureEl(figure), figureEl(figure)];
   await drawPlotly(rootOf(els));
   assert.equal(scripts.length, 1);
+  assert.equal(scripts[0].crossOrigin, "anonymous");
   assert.equal(calls.length, 2);
   for (const [i, el] of els.entries()) {
     assert.notEqual(el.dataset.drawn, undefined, "data-drawn");
     assert.ok(el.classList.has("nb-plotly-drawn"), "nb-plotly-drawn");
-    assert.equal(calls[i].el, el);
+    assert.equal(el.children.length, 1, "one inner div");
+    assert.equal(el.children[0].className, "nb-plotly-plot");
+    assert.equal(calls[i].el, el.children[0], "Plotly draws in the inner div, not the panel");
+    assert.notEqual(calls[i].el, el);
     assert.deepEqual(calls[i].data, figure.data);
     assert.deepEqual(calls[i].layout, figure.layout);
-    assert.deepEqual(calls[i].config, { responsive: true, displaylogo: false });
+    assert.deepEqual(calls[i].config, { responsive: true, displaylogo: false, displayModeBar: "hover" });
+    assert.ok(calls[i].panelDrawn, "the panel is marked drawn before newPlot measures the div");
+    assert.ok(calls[i].attached, "the div is attached to the panel before newPlot measures it");
   }
+});
+
+test("on a desktop the modebar shows on hover only, not always over the title", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  await drawPlotly(rootOf([figureEl({ data: [] })]));
+  assert.equal((calls[0].config as { displayModeBar?: unknown }).displayModeBar, "hover");
+});
+
+test("on a touch screen the modebar is off, so it can't cover the title", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  const g = globalThis as unknown as { matchMedia?: (q: string) => { matches: boolean } };
+  const before = g.matchMedia;
+  g.matchMedia = (query: string) => ({ matches: query === "(hover: none)" });
+  try {
+    await drawPlotly(rootOf([figureEl({ data: [] })]));
+  } finally {
+    g.matchMedia = before;
+  }
+  assert.equal((calls[0].config as { displayModeBar?: boolean }).displayModeBar, false);
 });
 
 test("a figure drawn once isn't drawn again", async () => {
@@ -146,9 +200,9 @@ test("plots whose element has left the document are purged before the next draw"
   await drawPlotly(rootOf([gone, kept]));
   gone.isConnected = false;
   await drawPlotly(rootOf([figureEl({ data: [] })]));
-  assert.deepEqual(purged, [gone]);
+  assert.deepEqual(purged, [gone.children[0]], "the inner div is purged, not the panel");
   await drawPlotly(rootOf([]));
-  assert.deepEqual(purged, [gone], "a purged plot isn't purged twice");
+  assert.deepEqual(purged, [gone.children[0]], "a purged plot isn't purged twice");
 });
 
 test("two draws that wait for the same load draw a figure once", async () => {
@@ -159,4 +213,46 @@ test("two draws that wait for the same load draw a figure once", async () => {
   await Promise.all([drawPlotly(rootOf(els)), drawPlotly(rootOf(els))]);
   assert.equal(scripts.length, 1);
   assert.equal(calls.length, 1);
+});
+
+test("a root with no figure appends no script", async () => {
+  const drawPlotly = await fresh();
+  const scripts = stubDocument(() => "load");
+  await drawPlotly(rootOf([]));
+  assert.equal(scripts.length, 0);
+  assert.equal(calls.length, 0);
+});
+
+test("a figure that fails to draw is left as it was, with no empty panel", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  const els = [figureEl({ data: [] })];
+  const original = plotly.newPlot;
+  plotly.newPlot = async () => { throw new Error("bad figure"); };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await drawPlotly(rootOf(els));
+  } finally {
+    plotly.newPlot = original;
+    console.warn = warn;
+  }
+  assert.ok(!els[0].classList.has("nb-plotly-drawn"), "not marked drawn, so the summary stays");
+  assert.equal(els[0].children.length, 1, "a div was attached");
+  assert.ok(els[0].children.every((c) => c.removed), "the inner div is removed");
+  assert.deepEqual(purged, [els[0].children[0]], "the failed div is purged, so Plotly releases its resize handler");
+});
+
+test("a figure that left the page while plotly.js loaded isn't drawn", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  const gone = figureEl({ data: [] });
+  const kept = figureEl({ data: [] });
+  const drawing = drawPlotly(rootOf([gone, kept]));
+  gone.isConnected = false; // before the script settles (a microtask)
+  await drawing;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].el, kept.children[0]);
+  assert.equal(gone.children.length, 0);
+  assert.equal(gone.dataset.drawn, undefined);
 });
