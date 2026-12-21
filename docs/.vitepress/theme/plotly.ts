@@ -66,13 +66,24 @@ export async function drawPlotly(root: ParentNode = document) {
   for (const el of figures) {
     if (el.dataset.drawn !== undefined) continue;
     el.dataset.drawn = "";
+    // Plotly sizes a plot from its element, padding and border included, and a
+    // plot in a padded element grows it without limit. So the panel (el) keeps
+    // the padding and Plotly gets a bare inner div, whose width is the panel's
+    // content width. The panel is marked drawn first (custom.css) so the inner
+    // div has that width when Plotly measures it; a failed draw undoes it.
+    const plot = document.createElement("div");
+    plot.className = "nb-plotly-plot";
     try {
       const { data, layout } = JSON.parse(el.dataset.figure!);
-      await Plotly.newPlot(el, data, layout ?? {}, { responsive: true, displaylogo: false });
-      drawn.add(el);
       el.classList.add("nb-plotly-drawn"); // hides the summary (custom.css)
+      el.appendChild(plot);
+      drawn.add(plot);
+      await Plotly.newPlot(plot, data, layout ?? {}, { responsive: true, displaylogo: false });
     } catch (e) {
       console.warn("Couldn't draw a Plotly figure:", e);
+      drawn.delete(plot);
+      plot.remove();
+      el.classList.remove("nb-plotly-drawn");
     }
   }
 }

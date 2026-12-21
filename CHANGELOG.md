@@ -8,6 +8,8 @@ Issue and pull request numbers refer to
 
 - docs: chart gallery page with 29 chart examples, Plotly outputs drawn on the docs
   site ([#600](https://github.com/tlockney/cdp-kernel/issues/600)).
+- docs: Plotly figures on the docs site no longer grow, and fit phone widths
+  ([#603](https://github.com/tlockney/cdp-kernel/issues/603)).
 
 ## 0.20.0 (2026-12-18)
 

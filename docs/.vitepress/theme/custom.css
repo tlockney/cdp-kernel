@@ -159,7 +159,10 @@
 .nb-vega { min-height: 2rem; }
 /* Plotly draws dark text for a light page, so it sits on the same light
    panel as SVG output in dark mode. The text summary shows until it draws. */
-.nb-plotly-drawn { background: #fff; padding: 0.5rem; border-radius: 4px; }
+.nb-plotly-drawn { background: #fff; padding: 0.5rem; border-radius: 4px; overflow: hidden; }
+/* Plotly draws in this bare div (no padding or border: Plotly counts them in
+   its size and the plot would grow), inside the padded panel. */
+.nb-plotly-plot { width: 100%; }
 .nb-plotly-drawn + .nb-plotly-summary { display: none; }
 /* Tables and headings in output: compact, and smaller than the page's own. */
 .vp-doc .nb-output table { margin: 0.25rem 0; font-size: 0.8125rem; line-height: 1.4; }
