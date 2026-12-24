@@ -95,5 +95,14 @@
   },
   "optionalDependencies": {
     "sucrase": "^3.35.1"
+  },
+  "overrides": {
+    "vitepress": {
+      "vite": "^6.4.6"
+    },
+    "miniflare@5.20261012.0-beta": {
+      "undici": "^7.30.5",
+      "ws": "^8.23.1"
+    }
   }
 }
