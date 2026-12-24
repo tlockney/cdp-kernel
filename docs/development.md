@@ -83,6 +83,26 @@ fails if the host's or the target's resident memory grows by more than
 those numbers. The `Soak` workflow runs it weekly and can be started from
 the Actions tab with a request count.
 
+## Dependency overrides
+
+`package.json` has an `overrides` block that clears advisories the
+dependencies' own ranges don't allow
+([#607](https://github.com/tlockney/cdp-kernel/issues/607)). They
+affect only this checkout: npm ignores a published package's overrides.
+
+- `vitepress` gets `vite` 6. VitePress 1.6.4 asks for `^5.4.14`, and no
+  vite 5 release fixes GHSA-p4f5-76q4-ffq7 or the other dev server
+  advisories. Drop it when moving to VitePress 2, which needs a newer
+  vite.
+- The Miniflare of the pinned wrangler gets patched `undici` 7 and `ws` 8
+  releases, because it pins both exactly. The entry names that Miniflare
+  version, so the `Latest runtimes` workflow tests a newer wrangler with
+  its own dependencies. When the wrangler pin moves, remove the entry,
+  and add one for the new version only if `npm audit` still reports them.
+
+After a change there, run `npm audit`, `npm test` and
+`npm run docs:build`.
+
 ## Releasing
 
 One version number lives in three places: `package.json`, `deno.jsonc` and
