@@ -1,6 +1,6 @@
 # Runtime integrations
 
-cdp-kernel runs TypeScript notebooks on Node, Deno, Bun, workerd and celld.
+cdp-kernel runs TypeScript notebooks on Node, Deno, Bun and workerd.
 This page explains how the kernel is split between the process Jupyter
 talks to and the runtime that runs your cells, and what every runtime
 integration has in common. The pages after it describe each integration in
@@ -9,8 +9,8 @@ detail:
 - [Node and Deno](integration-cdp.md): driven over the Chrome DevTools
   Protocol (CDP).
 - [Bun](integration-bun.md): a private pipe and an in-process evaluator.
-- [workerd and celld](integration-workers.md): a driver Worker and one
-  WebSocket session (celld is deprecated).
+- [workerd](integration-workers.md): a driver Worker and one WebSocket
+  session.
 - [The browser](integration-browser.md): the whole kernel
   in a web page, with cells in a module Worker and no Jupyter install at
   all.
@@ -38,7 +38,7 @@ runtime evaluating cells can be something other than Deno.
 
 ## Two processes: the host and the target
 
-![The Jupyter frontend talks ZeroMQ to the kernel host, which runs on Node or Deno. The host's KernelTarget sends cells, requests and interrupts to a separate target runtime, and results, output and messages come back: over CDP for Node and Deno, a pipe on fd 3 for Bun, and a WebSocket session to a driver Worker for workerd and celld. Only Node and Deno have the debugger and keep state when a busy cell is interrupted; workerd and celld have no prompt().](images/integrations/overview.svg)
+![The Jupyter frontend talks ZeroMQ to the kernel host, which runs on Node or Deno. The host's KernelTarget sends cells, requests and interrupts to a separate target runtime, and results, output and messages come back: over CDP for Node and Deno, a pipe on fd 3 for Bun, and a WebSocket session to a driver Worker for workerd. Only Node and Deno have the debugger and keep state when a busy cell is interrupted; workerd has no prompt().](images/integrations/overview.svg)
 
 - **The kernel host** is the process Jupyter starts:
   `cdp-kernel kernel --runtime <name> --conn <file>` (`src/main.ts`). It
@@ -67,7 +67,7 @@ calls nothing else, so this list is the complete contract:
 
 | Member | What the kernel uses it for |
 |---|---|
-| `runtime` | Which runtime the target is: `node`, `deno`, `bun`, `workerd`, `celld`, or `browser` in a page. |
+| `runtime` | Which runtime the target is: `node`, `deno`, `bun`, `workerd`, or `browser` in a page. |
 | `versions` | The runtime's and the engine's version, shown in the `kernel_info_reply` banner. |
 | `transform(code, options)` | Turns a cell into the script `evaluate` takes. Node and Deno use `transformCell`; the others use `transformCellForEval`. |
 | `evaluate(script)` | Runs a cell. Resolves to a CDP-shaped `EvaluateResult`: a result, or exception details. Rejects with `Interrupted` after an interrupt. |
@@ -79,7 +79,7 @@ calls nothing else, so this list is the complete contract:
 | `propertyNames(expr)`, `lexicalNames()` | Tab completion. |
 | `inspect(path, detail)` | Shift+Tab inspection, without running user code. |
 | `debug` | The V8 `Debugger` domain, on Node and Deno only ([Debugger](debugger.md)). |
-| `inspector` | Optional. Read-only variable inspection (`inspectVariables`, paged/filtered/sorted `variables`, `richInspectVariables`) on non-CDP targets: Bun, workerd, celld and browser ([Debugger](debugger.md)). |
+| `inspector` | Optional. Read-only variable inspection (`inspectVariables`, paged/filtered/sorted `variables`, `richInspectVariables`) on non-CDP targets: Bun, workerd and browser ([Debugger](debugger.md)). |
 | `replyInput(value)` | The frontend's answer to an `input_request`. |
 | `usage()` | Optional. The target process's memory and CPU time, for `usage_request` (see [Resource usage](#resource-usage)). Node, Deno, Bun and workerd. |
 | `notice` | A line shown once, in the first cell, such as which project's bindings loaded. |
@@ -87,7 +87,7 @@ calls nothing else, so this list is the complete contract:
 
 The shapes are CDP's even for targets that don't speak CDP: a result is a
 `RemoteObject` with an `objectId`, and an exception arrives as
-`exceptionDetails`. On Bun, workerd and celld the `objectId` is a handle
+`exceptionDetails`. On Bun and workerd the `objectId` is a handle
 (`h1`, `h2`, ...) into a map the target keeps, so the kernel handles every
 target the same way.
 
@@ -99,17 +99,17 @@ default. Two kinds of runtime can't be driven that way:
 
 - **Bun.** Its `--inspect` speaks the WebKit Inspector Protocol, which has
   no `replMode`, no `Runtime.addBinding` and no `Runtime.terminateExecution`.
-- **workerd and celld.** Their inspector can evaluate code, but only
+- **workerd.** Its inspector can evaluate code, but only
   outside a request, and outside a request a Worker has no I/O: timers,
   `fetch` and `crypto.randomUUID()` throw.
 
 So each has its own channel, and cells run in-process instead of through
 the inspector:
 
-| | Node, Deno | Bun | workerd, celld |
+| | Node, Deno | Bun | workerd |
 |---|---|---|---|
 | Channel | CDP over the inspector WebSocket | JSON lines on a pipe (fd 3) | One WebSocket session to a driver Worker |
-| Cells run by | `Runtime.evaluate` with `replMode` | Indirect `eval` of global code | `UnsafeEval` (workerd) or `eval` (celld) of global code |
+| Cells run by | `Runtime.evaluate` with `replMode` | Indirect `eval` of global code | `UnsafeEval` of global code |
 | Output | Pipes, messages as records on stdout, ordered by barrier markers | Pipes + fd 3, ordered by barrier markers | All on the session, already in order |
 | Imports resolved by | Node resolve hooks / Deno's loader | `bootstrap.mjs`, with `bun add` | The host, which bundles them with esbuild |
 | Interrupt | `Runtime.terminateExecution`; state kept | Ping, else kill and restart | Ping, else kill and restart |
@@ -122,7 +122,7 @@ the inspector:
   `globalThis.__cdpk` before any cell runs. Transformed cells call it
   (`__cdpk.import`, `__cdpk.meta`, `__cdpk.tick`), and the host calls it
   (`broadcastResult`, `describeError`, `commDispatch`, `barrier`). Node,
-  Deno and Bun build it in `runtime/bootstrap.mjs`; workerd and celld in
+  Deno and Bun build it in `runtime/bootstrap.mjs`; workerd in
   `runtime/workerd-worker.mjs`.
 - **The display API.** `runtime/display.mjs` (a port of Deno's
   `40_jupyter.js`) provides the `jupyter` global, `display()`, MIME
@@ -149,8 +149,8 @@ From start to the first cell:
 2. If the target doesn't come up, the failure goes to the server log, and
    the first cell tries again. If that also fails, the cell ends with a
    `KernelError` saying why.
-3. If the target exits (a crash, or a busy interrupt on Bun, workerd or
-   celld), the host prints why in the notebook and starts a new target on
+3. If the target exits (a crash, or a busy interrupt on Bun or
+   workerd), the host prints why in the notebook and starts a new target on
    the next cell. Earlier cells' state is gone; Jupyter itself stays
    connected.
 4. On `shutdown_request` the host kills the target and exits. Frontends
@@ -183,7 +183,7 @@ another OS, Node and Deno fall back to the heap size from CDP's
 both out. A request doesn't start a target: before the first one starts,
 the figures are the kernel process's alone.
 
-celld and the browser target don't report their usage, so while one runs
+The browser target doesn't report its usage, so while it runs
 the reply leaves `kernel_memory` and `kernel_cpu` out rather than report
 the host's figures as the kernel's. Processes a cell starts itself, such
 as `child_process.spawn`, aren't counted.
@@ -201,7 +201,7 @@ pipes first:
 
 The markers are `ESC[cdpk:<n>m]ESC` sequences, which `PipeDemux` in
 `src/target.ts` strips out. On Node and Deno a message record on stdout,
-`ESC[cdpk:<{...}ESC]`, takes the place of its stdout marker. workerd and celld don't need them: there,
+`ESC[cdpk:<{...}ESC]`, takes the place of its stdout marker. workerd doesn't need them: there,
 `console` writes into the same WebSocket as everything else.
 
 ## Interrupts
@@ -210,7 +210,7 @@ Jupyter interrupts with an `interrupt_request` on the control socket
 (kernelspecs set `interrupt_mode: "message"`). How the host stops the cell
 depends on the channel:
 
-![The frontend's interrupt_request arrives on the control socket. On Node and Deno the host resumes a paused debugger, sends Runtime.terminateExecution on a second CDP session and abandons the pending evaluate, keeping state. On Bun, workerd and celld the host pings the target: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't, so the runtime is killed and restarts on the next cell without the earlier state.](images/integrations/interrupt.svg)
+![The frontend's interrupt_request arrives on the control socket. On Node and Deno the host resumes a paused debugger, sends Runtime.terminateExecution on a second CDP session and abandons the pending evaluate, keeping state. On Bun and workerd the host pings the target: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't, so the runtime is killed and restarts on the next cell without the earlier state.](images/integrations/interrupt.svg)
 
 On Node and Deno, a cell starts with `await __cdpk.tick()`, one macrotask.
 Without it, a busy loop would run inside the inspector's dispatch of
@@ -246,7 +246,7 @@ message also carries metadata, so a frontend need not match the text:
 ```
 
 `reason` is `"interrupt"` when the target was stopped because a busy cell
-couldn't be interrupted in place (Bun, workerd, celld and the browser
+couldn't be interrupted in place (Bun, workerd and the browser
 Worker), and `"exit"` for any other end: a crash, `process.exit()`, or a
 message the kernel couldn't parse. `runtime` is the kernel's runtime name.
 An interrupt that a waiting cell answers in place keeps the target and

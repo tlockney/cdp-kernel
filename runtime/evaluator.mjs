@@ -1,5 +1,5 @@
 // The in-process evaluator behind the targets that don't use CDP: Bun (#7),
-// over a pipe (bun-channel.mjs), workerd/celld (#8, #25), inside a request
+// over a pipe (bun-channel.mjs), workerd (#8), inside a request
 // (workerd-worker.mjs), and browser (browser-worker.mjs). Cells arrive as
 // global code from src/transform.ts's transformCellForEval, whose value is a
 // promise of the boxed result. Requests and replies mirror the CDP calls the

@@ -396,6 +396,7 @@ test("a driver message that isn't JSON stops the target instead of throwing out 
   let stopped = false;
   const host: WorkerHost = {
     runtime: "workerd test",
+    pids: [],
     channel: {
       // Answers the info request the target opens with.
       send: (text) => queueMicrotask(() => deliver(JSON.stringify({ kind: "reply", id: JSON.parse(text).id, v8: "1" }))),
@@ -407,7 +408,7 @@ test("a driver message that isn't JSON stops the target instead of throwing out 
     onExit: () => {},
   };
   const events: TargetEvents = { stream: () => {}, message: () => {}, exit: () => {} };
-  await WorkerdTarget.open(host, tmpdir(), events, "workerd");
+  await WorkerdTarget.open(host, tmpdir(), events);
   assert.doesNotThrow(() => deliver("not json"));
   assert.equal(stopped, true, "the runtime was stopped");
 });

@@ -15,7 +15,7 @@ Issue [#263](https://github.com/tlockney/cdp-kernel/issues/263). Probe:
   `Function.prototype.toString`, a preview and property names;
 - no declared types, no JSDoc, no completion for a value that doesn't
   exist yet or for anything that isn't a plain dotted path (`[1, 2].map((n)
-  => n.toF`), and on Bun, workerd and celld nothing past a getter.
+  => n.toF`), and on Bun and workerd nothing past a getter.
 
 ## Proposal
 
@@ -54,7 +54,7 @@ are acceptable for completion.
 The language service host resolves each import itself
 (`resolveModuleNameLiterals`), the same way the target does:
 
-| Specifier | Node, Bun, workerd, celld | Deno target |
+| Specifier | Node, Bun, workerd | Deno target |
 |---|---|---|
 | `npm:name@range/sub` | the alias installed in the per-user npm cache (`runtime/node-hooks.mjs`) | `deno info --json`: `npmPackages[].localPath` |
 | `jsr:@scope/name` | `@jsr/scope__name` in the same cache (npm.jsr.io ships `.d.ts`) | `deno info --json`: the module's `local` path, served under its `https://jsr.io/...ts` name so TypeScript sees a `.ts` file |
@@ -71,7 +71,7 @@ starting downloads.
 | Node | `@types/node` |
 | Deno, `cdp-node-deno` | `deno types` (1 MB, from the local Deno, offline, cached per Deno version) |
 | Bun | `@types/bun` |
-| workerd, celld | the project's `worker-configuration.d.ts` (from `wrangler types`) when there is one, else `@cloudflare/workers-types` |
+| workerd | the project's `worker-configuration.d.ts` (from `wrangler types`) when there is one, else `@cloudflare/workers-types` |
 | all | the kernel's own `dist/globals.d.ts` (`jupyter`, `prompt`, `confirm`) |
 
 A project's own `node_modules/@types/...` wins when present. Otherwise the
@@ -87,7 +87,7 @@ it's there, completion uses `lib.esnext` plus the kernel globals.
   (`{ start, end, text, type, signature }`), which JupyterLab shows as an
   icon.
 - `inspect_request`: the type and JSDoc from quick info, then the runtime
-  value preview when the path is a plain one. On Bun, workerd and celld the
+  value preview when the path is a plain one. On Bun and workerd the
   type shows even where the runtime stops at a getter.
 - If the service isn't ready, throws, or takes more than a budget (say
   500 ms), the reply is the runtime answer alone, as today.
@@ -163,7 +163,7 @@ Each step a PR with its own issue:
    for Node with `@types/node` and `npm:`/`jsr:` from the npm cache.
 2. `inspect_request` with type, signature and JSDoc.
 3. Globals and resolution for the other targets: Deno (`deno types`,
-   `deno info`), Bun, workerd and celld.
+   `deno info`), Bun and workerd.
 4. Docs: known-gaps.md, the Jupyter protocol notes, and the configuration
    to turn it off.
 5. Optional type-check warning on execute (only if wanted).

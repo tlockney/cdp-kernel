@@ -39,7 +39,7 @@ from e2e import TIMEOUT, VARIANTS, cli_command, result_of, strip_ansi, text_of
 CELLS = int(os.environ.get("CDPK_SOAK_CELLS", "2000"))
 SEED = int(os.environ.get("CDPK_SOAK_SEED", "260"))
 MAX_GROWTH = int(os.environ.get("CDPK_SOAK_MAX_GROWTH_MB", "200"))
-DEFAULT = ["node", "deno", "bun", "workerd", "celld"]
+DEFAULT = ["node", "deno", "bun", "workerd"]
 MIB = 1 << 20
 SAMPLES = 10
 
@@ -154,10 +154,10 @@ class Soak:
         self.runtime = runtime
         self.k = k
         base = VARIANTS[runtime][0]
-        # workerd and celld run cells inside a request, which can't block
+        # workerd runs cells inside a request, which can't block
         # on stdin: prompt() returns null there (docs/known-gaps.md).
-        self.stdin = base not in ("workerd", "celld")
-        # Bun, workerd and celld restart the target to stop a busy cell,
+        self.stdin = base != "workerd"
+        # Bun and workerd restart the target to stop a busy cell,
         # which would lose the session's state, so they're interrupted
         # while awaiting; Node and Deno are interrupted busy too.
         self.busy_interrupt = base in ("node", "deno")

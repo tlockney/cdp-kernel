@@ -165,7 +165,7 @@ docker run --rm -p 8888:8888 ghcr.io/tlockney/cdp-kernel</code></pre>
         <p><code>jupyter.table</code> for rows, Arrow, Polars and DuckDB results,
           <code>jupyter.sql</code> over an in-memory DuckDB, and <code>jupyter.chart</code> for
           Vega-Lite, Vega or Plot as one SVG, each with a text summary. SQL and charts run on every
-          target but workerd and celld.</p>
+          target but workerd.</p>
       </article>
       <article>
         <h3>Widgets and comms</h3>
@@ -187,7 +187,7 @@ docker run --rm -p 8888:8888 ghcr.io/tlockney/cdp-kernel</code></pre>
     <p class="sub">Node and Deno are the main targets, and the ones with the debugger.
       The kernel host runs on either, and cells run in a separate target process.</p>
     <img class="diagram" src="images/concepts/notebook-kernel-runtime.svg" width="860" height="330"
-      alt="The frontend sends each cell's code to the kernel host over the Jupyter protocol. The host drives the runtime you picked (Node, Deno, Bun, workerd or celld) in a separate process, and results and output come back to show under the cell.">
+      alt="The frontend sends each cell's code to the kernel host over the Jupyter protocol. The host drives the runtime you picked (Node, Deno, Bun or workerd) in a separate process, and results and output come back to show under the cell.">
     <table class="rt">
       <thead><tr><th>Target</th><th>How cells run</th><th>Debugger</th></tr></thead>
       <tbody>
@@ -201,7 +201,6 @@ docker run --rm -p 8888:8888 ghcr.io/tlockney/cdp-kernel</code></pre>
       <tbody>
         <tr><td>Bun</td><td>In-process, over a private pipe. Bun's inspector speaks WebKit's protocol, not CDP.</td><td>No</td></tr>
         <tr><td>workerd</td><td>Inside a driver Worker's request, so <code>fetch</code>, timers and bindings work. Runs on Miniflare in a Workers project.</td><td>No</td></tr>
-        <tr><td>celld</td><td>Deprecated: use workerd. The same driver Worker on celld, which has been archived upstream.</td><td>No</td></tr>
       </tbody>
     </table>
     <p class="more"><a href="docs/runtimes">How each runtime works</a> ·

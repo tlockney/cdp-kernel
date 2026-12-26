@@ -3,7 +3,8 @@
 Deno's kernel is two halves joined by thirteen ops, and both halves come
 apart cleanly. Re-joined over the DevTools Protocol, **the same kernel now
 runs notebooks on Node and on Deno**, and on Bun, workerd and celld through
-backends of their own.
+backends of their own. (celld was archived upstream, and cdp-kernel 0.21.0
+removed its target.)
 
 This is the design document the project started from. It was written while
 cdp-kernel was a spike and revised as the project shipped. The
@@ -401,7 +402,7 @@ onto `globalThis`, and changed the rest:
 
 celld (#25) runs the same driver Worker over the same session. It allows a
 plain global `eval`, so it needs no `--experimental`, and it listens on
-loopback TCP rather than a Unix socket. [workerd and celld](integration-workers.md)
+loopback TCP rather than a Unix socket. [workerd](integration-workers.md)
 describes the target as it works today.
 
 ## Bun

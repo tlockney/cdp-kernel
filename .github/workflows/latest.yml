@@ -75,17 +75,6 @@ jobs:
         continue-on-error: ${{ matrix.experimental == true }}
         with:
           bun-version: ${{ matrix.channel == 'next' && 'canary' || 'latest' }}
-      - id: celld
-        name: celld
-        continue-on-error: ${{ matrix.experimental == true }}
-        run: |
-          case "$RUNNER_OS" in
-            Linux) asset=celld-x86_64-unknown-linux-gnu.gz ;;
-            macOS) asset=celld-aarch64-apple-darwin.gz ;;
-          esac
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://github.com/denoland/celld/releases/latest/download/$asset" | gunzip > "$HOME/.local/bin/celld"
-          chmod +x "$HOME/.local/bin/celld"
       - run: npm ci
       # workerd and wrangler (whose Miniflare runs Workers projects) are
       # pinned dev dependencies; take their newest releases instead.
@@ -102,7 +91,6 @@ jobs:
             echo "| Bun | $(command -v bun >/dev/null && bun --version || echo unavailable) |"
             echo "| workerd | $([ -x node_modules/.bin/workerd ] && node_modules/.bin/workerd --version || echo unavailable) |"
             echo "| wrangler | $([ -x node_modules/.bin/wrangler ] && node_modules/.bin/wrangler --version | tail -1 || echo unavailable) |"
-            echo "| celld | $([ -x "$HOME/.local/bin/celld" ] && "$HOME/.local/bin/celld" --version || echo unavailable) |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - id: check
         run: npm run check
@@ -123,7 +111,6 @@ jobs:
             "setup-node:${{ steps.setup-node.outcome }}" \
             "setup-deno:${{ steps.setup-deno.outcome }}" \
             "setup-bun:${{ steps.setup-bun.outcome }}" \
-            "celld:${{ steps.celld.outcome }}" \
             "check:${{ steps.check.outcome }}" \
             "test:${{ steps.unit.outcome }}" \
             "e2e:${{ steps.e2e.outcome }}"; do

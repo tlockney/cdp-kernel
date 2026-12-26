@@ -15,7 +15,7 @@ const IDENTIFIER_PATH = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 /**
  * Looks up a dotted path such as "a.b.c" from globalThis, by property
  * descriptor, so nothing runs: a getter along the way is reported rather
- * than called. In-process targets (Bun, workerd, celld) have no way to
+ * than called. In-process targets (Bun, workerd) have no way to
  * evaluate without side effects, so inspection and completion use this.
  */
 export function resolvePath(path, root = globalThis) {

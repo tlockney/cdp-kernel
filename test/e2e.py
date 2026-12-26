@@ -358,7 +358,6 @@ def checks(runtime, workdir, offline):
         code, expected = {
             "bun": ("Bun.file", "BunFile"),
             "workerd": ("new HTMLRewriter().on", "(method) HTMLRewriter.on("),
-            "celld": ("new HTMLRewriter().on", "(method) HTMLRewriter.on("),
             "deno": ("Deno.readTextFile", "function Deno.readTextFile("),
         }.get(runtime, ("process.cwd", "NodeJS.Process.cwd("))
         for _ in range(120):
@@ -708,21 +707,6 @@ def checks(runtime, workdir, offline):
         reply, out = s.run("1 + 1")
         assert reply["status"] == "ok", reply
         assert "env has COUNTER, DB, GREETING, KV; worker is its default export" in text_of(out), out
-        if runtime == "celld-project":
-            # The deprecation warning (#583) comes in that same first cell.
-            assert "celld runtime is deprecated" in text_of(out, "stream"), out
-            assert "cdp-kernel install --runtime workerd" in text_of(out, "stream"), out
-        _, again = s.run("2 + 2")
-        assert text_of(again) == "", again
-
-    def celld_deprecation_warns_once(s):
-        # The celld target is deprecated (#583): the first cell says so on
-        # stderr, once.
-        reply, out = s.run("1 + 1")
-        assert reply["status"] == "ok", reply
-        err = "".join(c.get("text", "") for t, c in out if t == "stream" and c.get("name") == "stderr")
-        assert "celld runtime is deprecated" in err and "workerd" in err, out
-        assert "cdp-kernel install --runtime workerd" in err, out
         _, again = s.run("2 + 2")
         assert text_of(again) == "", again
 
@@ -1251,7 +1235,7 @@ def checks(runtime, workdir, offline):
         return [broken_project_warns_once, typescript, relative_ts_import]
     if runtime == "deno-missing":
         return [replies_when_runtime_missing, kernel_info]
-    if runtime in ("workerd-project", "celld-project"):
+    if runtime == "workerd-project":
         # The busy interrupt restarts workerd, so it goes last.
         return [project_notice_once, kernel_info, project_bindings, durable_object_stub_across_cells,
                 project_worker_fetch, session_carries_over, relative_ts_import, params_and_result,
@@ -1270,10 +1254,7 @@ def checks(runtime, workdir, offline):
         widget_roundtrip, controls_slider, controls_interact_updates_after_the_cell, controls_interact_coalesces_changes, comm_handler_error_is_reported, silent_publishes_only_status, control_status_and_shell_interrupt,
         stop_on_error, stop_on_error_dropped_message, user_expressions,
     ]
-    if runtime == "celld":
-        # The warning is in the first cell, so this runs before any other.
-        tests.insert(1, celld_deprecation_warns_once)
-    if runtime in ("workerd", "celld"):
+    if runtime == "workerd":
         # A request can't block on stdin, and workerd has no cwd of its own.
         tests = [t for t in tests if t not in (prompt_stdin, import_meta)]
         tests += [request_scoped_apis, import_meta_workerd, session_carries_over]
@@ -1283,9 +1264,9 @@ def checks(runtime, workdir, offline):
         # workerd's driver has no __cdpk_send global, nor a blocking prompt.
         tests += [garbage_binding_payload, malformed_stdin_message, interrupt_while_prompting]
     # Busy-loop interrupt keeps state where the inspector can stop running JS.
-    if not runtime.startswith(("bun", "workerd", "celld")):
+    if not runtime.startswith(("bun", "workerd")):
         tests.append(debugger_breakpoint)
-    in_process = runtime in ("bun", "workerd", "celld")
+    in_process = runtime in ("bun", "workerd")
     tests += [interrupt_await_keeps_state] + ([interrupt_busy_restarts] if in_process else [interrupt])
     if runtime in ("node", "deno", "node-deno"):
         tests.append(exit_restarts)
@@ -1323,9 +1304,6 @@ VARIANTS = {
     "workerd": ("workerd", False, False),
     # ... in a Workers project, with its bindings through its Miniflare (#26).
     "workerd-project": ("workerd", False, "workers"),
-    # celld, running the same driver Worker (#25), alone and in a project.
-    "celld": ("celld", False, False),
-    "celld-project": ("celld", False, "workers"),
 }
 
 

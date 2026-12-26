@@ -85,7 +85,7 @@ export function parseStack(stack: string | undefined): Frame[] {
 export interface ReportContext {
   /** Where it was caught, e.g. `shell handler`. */
   where: string;
-  /** The target runtime: node, deno, bun, workerd or celld. */
+  /** The target runtime: node, deno, bun or workerd. */
   target?: string;
 }
 

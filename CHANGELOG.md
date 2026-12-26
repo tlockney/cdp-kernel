@@ -6,6 +6,13 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- **Breaking:** the celld target, deprecated in 0.20.0, is removed, as
+  celld has been archived upstream. `install --runtime celld` and `kernel
+  --runtime celld` exit with a message naming workerd. Use workerd
+  (`cdp-kernel install --runtime workerd`), and clear an old celld kernel
+  with `cdp-kernel uninstall cdp-celld`
+  ([#584](https://github.com/tlockney/cdp-kernel/issues/584)).
+
 ## 0.20.1 (2026-12-26)
 
 - `jupyter.controls` draw in an app that minifies the browser kernel, such as

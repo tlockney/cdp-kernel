@@ -213,7 +213,7 @@ export interface JupyterNamespace {
    * @returns A value that shows as `image/png` or `image/jpeg`.
    * @throws {TypeError} The bytes are not PNG or JPEG, or the path can't
    *   be read.
-   * @availability Paths need a file system: on workerd and celld pass
+   * @availability Paths need a file system: on workerd pass
    *   bytes.
    * @example
    * ```ts
@@ -338,7 +338,7 @@ export interface JupyterNamespace {
    * @throws {TypeError} Called as a function rather than a tag.
    * @availability Node, Deno and Bun use `@duckdb/node-api`; the browser
    *   target (the Ganymede apps) uses duckdb-wasm from a CDN. Not on
-   *   workerd or celld.
+   *   workerd.
    * @example
    * ```ts cell
    * const min = 2000;
@@ -490,7 +490,7 @@ export interface JupyterNamespace {
    * destructuring, so the notebook also runs on its own.
    *
    * @throws {TypeError} `GANYMEDE_PARAMS` is set but isn't a JSON object.
-   * @availability Node, Deno, Bun, workerd and celld read the kernel's
+   * @availability Node, Deno, Bun and workerd read the kernel's
    *   environment; the browser target takes `params` from its options.
    * @example
    * ```ts cell
@@ -515,9 +515,9 @@ export interface JupyterNamespace {
   /**
    * The target the cell runs on and that runtime's version: a frozen
    * `{ name, version }`. `name` is `"node"`, `"deno"`, `"bun"`,
-   * `"workerd"`, `"celld"` or `"browser"`. `version` is the runtime's own
+   * `"workerd"` or `"browser"`. `version` is the runtime's own
    * version (`"22.12.0"` for Node, for example) where the target can tell,
-   * and `""` where it can't: workerd, celld and the browser target.
+   * and `""` where it can't: workerd and the browser target.
    *
    * @availability Every target.
    * @example

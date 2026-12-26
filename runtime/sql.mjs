@@ -354,7 +354,7 @@ function hasNativeRuntime() {
 async function defaultEngine(importModule, mapped) {
   if (hasNativeRuntime()) return nativeEngine(importModule);
   if (inWorker() && typeof Worker === "function") return wasmEngine(importModule, mapped);
-  throw new Error("jupyter.sql needs Node, Deno, Bun or the browser target; workerd and celld have no DuckDB");
+  throw new Error("jupyter.sql needs Node, Deno, Bun or the browser target; workerd has no DuckDB");
 }
 
 async function nativeEngine(importModule) {

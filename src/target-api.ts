@@ -8,8 +8,8 @@ import type { CellTransformOptions } from "./transform.ts";
 
 /** Targets driven over CDP. */
 export type CdpRuntime = "node" | "deno";
-/** Bun, workerd and celld have their own backends: src/bun-target.ts, src/workerd-target.ts, src/celld-target.ts. */
-export type RuntimeName = CdpRuntime | "bun" | "workerd" | "celld";
+/** Bun and workerd have their own backends: src/bun-target.ts, src/workerd-target.ts. */
+export type RuntimeName = CdpRuntime | "bun" | "workerd";
 
 /** Every target: the runtimes a kernelspec names, and the browser's Worker (src/browser/). */
 export type TargetRuntime = RuntimeName | "browser";

@@ -10,7 +10,6 @@ import { type RuntimeName, Target } from "./target.ts";
 import { BunTarget } from "./bun-target.ts";
 import { Debugger } from "./debugger.ts";
 import { WorkerdTarget } from "./workerd-target.ts";
-import { CELLD_DEPRECATION, launchCelld } from "./celld-target.ts";
 import type { TypeStripper, TypeStripperName } from "./transform.ts";
 import { type DenoProject, loadDenoProject } from "./deno-config.ts";
 import { LanguageService, type WorkerOptions } from "./language-service.ts";
@@ -117,8 +116,7 @@ function languageServiceOptions(
       return { ...base, npmCache: null, deno: { config: project?.configPath ?? null }, denoTypes: true };
     case "bun":
       return { ...base, npmCache: "bun", typePackages: [{ name: "@types/bun", range: "1" }] };
-    case "workerd":
-    case "celld": {
+    case "workerd": {
       // A Workers project's own types (`wrangler types`) know its bindings.
       const config = findWranglerConfig(notebookDir);
       const generated = config === null ? null : join(dirname(config), "worker-configuration.d.ts");
@@ -178,12 +176,6 @@ export class Kernel {
         log(warning);
       }
     }
-    // The celld target is deprecated (#583). Deno and celld are exclusive,
-    // but don't replace a warning another branch set.
-    if (runtime === "celld") {
-      warning ??= CELLD_DEPRECATION;
-      log(CELLD_DEPRECATION);
-    }
     const denoCompat = options.denoCompat ?? false;
     const usage = new UsageMeter();
     // Opt-in reports of the kernel's own faults (#422): null, and nothing
@@ -206,7 +198,6 @@ export class Kernel {
       launchTarget(events) {
         if (runtime === "bun") return BunTarget.launch(events);
         if (runtime === "workerd") return WorkerdTarget.launch(events);
-        if (runtime === "celld") return launchCelld(events);
         return Target.launch(runtime, events, { denoCompat, denoConfig: project?.configPath, preload: options.preload });
       },
       typeStrip: options.typeStrip,
@@ -216,7 +207,7 @@ export class Kernel {
       createDebugger: runtime === "node" || runtime === "deno"
         ? (publish, transformOptions) => new Debugger(publish, transformOptions)
         : undefined,
-      variableInspector: runtime === "bun" || runtime === "workerd" || runtime === "celld",
+      variableInspector: runtime === "bun" || runtime === "workerd",
       usage: (target) => usage.reply(target),
       readSource,
       kernelFiles: kernelFiles(),

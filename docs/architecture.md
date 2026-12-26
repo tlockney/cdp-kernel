@@ -26,8 +26,8 @@ So the extraction is:
   See [Cells and module loading](#cells-and-module-loading).
 - Port `Deno.jupyter` (`40_jupyter.js`) to `runtime/display.mjs`.
 
-Node and Deno are driven over CDP as described above. Bun, workerd and
-celld can't be, so each has its own channel. [Runtime integrations](integrations.md)
+Node and Deno are driven over CDP as described above. Bun and workerd
+can't be, so each has its own channel. [Runtime integrations](integrations.md)
 explains the host/target split and how each runtime is driven, with
 diagrams.
 
@@ -46,7 +46,7 @@ scripts. Deno closes that gap in two places:
 Neither exists on Node, Bun or workerd, so the kernel does the same work in
 three pieces.
 
-![A TSX cell goes through esbuild, which strips types, compiles JSX and keeps a source map, then acorn, which rewrites import into a call to __cdpk.import and drops export without moving lines. Node and Deno run the result with Runtime.evaluate in replMode; Bun, workerd and celld, which have no replMode, run it inside an async function with top-level names hoisted to globals. The last expression's value goes back through broadcastResult as execute_result, and the source map lets tracebacks and the debugger point at the cell's own lines.](images/concepts/cell-pipeline.svg)
+![A TSX cell goes through esbuild, which strips types, compiles JSX and keeps a source map, then acorn, which rewrites import into a call to __cdpk.import and drops export without moving lines. Node and Deno run the result with Runtime.evaluate in replMode; Bun and workerd, which have no replMode, run it inside an async function with top-level names hoisted to globals. The last expression's value goes back through broadcastResult as execute_result, and the source map lets tracebacks and the debugger point at the cell's own lines.](images/concepts/cell-pipeline.svg)
 
 ### Stripping types: TypeScript to JavaScript
 
@@ -95,7 +95,7 @@ with the newlines it replaced (`applyEdits`), so the cell's lines still match
 esbuild's source map
 ([#18](https://github.com/tlockney/cdp-kernel/issues/18)).
 
-On Bun, workerd and celld, cells don't run through replMode, so acorn has a
+On Bun and workerd, cells don't run through replMode, so acorn has a
 second job there: `hoistForEval` declares each top-level name with `var` in
 the surrounding script and runs the cell inside an async function, which
 gives top-level `await` and lets later cells see earlier declarations.
@@ -120,10 +120,9 @@ esbuild and acorn only rewrite the cell's text. Resolution happens when
   global cache). In a Deno project, a bare name Deno can't place is retried
   from the project's `node_modules` (`runtime/node-modules-resolve.mjs`).
   Only the cell transform comes from esbuild and acorn.
-- **workerd and celld.** These can't load modules at runtime beyond their
-  builtins, so the host bundles whatever a cell imports with esbuild's
-  `build()` and sends the bundle with the cell (`src/workerd-target.ts`,
-  `src/celld-target.ts`). In a Workers project, the project's `main` is
+- **workerd.** It can't load modules at runtime beyond its builtins, so
+  the host bundles whatever a cell imports with esbuild's
+  `build()` and sends the bundle with the cell (`src/workerd-target.ts`). In a Workers project, the project's `main` is
   bundled the same way (`src/workers-project.ts`).
 
 ### Imported TypeScript files
@@ -141,7 +140,7 @@ by the target runtime itself:
   cells use on Node (classic `React.createElement`, unless the file has a
   `@jsx` or `@jsxImportSource` pragma).
 - Bun and Deno transpile TypeScript fully.
-- On workerd and celld, esbuild's bundle compiles it.
+- On workerd, esbuild's bundle compiles it.
 
 So on every runtime, a cell and an imported `.ts` or `.tsx` file accept the same syntax.
 

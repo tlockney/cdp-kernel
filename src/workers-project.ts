@@ -134,8 +134,8 @@ function loadTooling(configPath: string): { wrangler: Wrangler; miniflare: Minif
 
 const NODE_BUILTINS = builtinModules.filter((name) => !name.startsWith("_") && !name.startsWith("node:"));
 
-/** Packages import Node builtins by bare name too; workerd and celld want node:. */
-export function builtinAliases(): { [name: string]: string } {
+/** Packages import Node builtins by bare name too; workerd wants node:. */
+function builtinAliases(): { [name: string]: string } {
   return Object.fromEntries(NODE_BUILTINS.map((name) => [name, `node:${name}`]));
 }
 
@@ -149,7 +149,6 @@ export async function bundleProject(main: string, define: { [name: string]: stri
     platform: "browser",
     conditions: ["workerd", "worker", "browser"],
     mainFields: ["browser", "module", "main"],
-    // Packages import Node builtins by bare name too; workerd wants node:.
     alias: builtinAliases(),
     external: ["node:*", "cloudflare:*", "workerd:*"],
     define,
@@ -240,7 +239,7 @@ export async function startMiniflare(configPath: string, cwd: string, startTimeo
     unsafeEvalBinding: "UNSAFE",
     compatibilityDate: date,
     compatibilityFlags: compatibilityFlagsFor(workerOptions.compatibilityFlags ?? []),
-    bindings: { ...workerOptions.bindings, TOKEN: token, META: JSON.stringify(cellMeta(cwd)), CDPK_PARAMS: process.env.GANYMEDE_PARAMS ?? "", CDPK_VERSION: VERSION, CDPK_TARGET: "workerd" },
+    bindings: { ...workerOptions.bindings, TOKEN: token, META: JSON.stringify(cellMeta(cwd)), CDPK_PARAMS: process.env.GANYMEDE_PARAMS ?? "", CDPK_VERSION: VERSION },
     // Miniflare 5 renamed Miniflare 4's defaultPersistRoot.
     ...(v5 ? { resourcePersistencePath: state } : { defaultPersistRoot: state }),
   };

@@ -280,19 +280,47 @@ test("install names a version manager's shim, and --pin the exact node", (t) => 
   assert.match(r.out, /\(pinned\)/);
 });
 
-test("install --runtime celld still installs, and warns that celld is deprecated in favor of workerd (#583)", (t) => {
+test("install and kernel --runtime celld exit 2 with a message naming workerd (#584)", (t) => {
   const dir = dataDir(t);
-  const r = cli(dir, "install", "--runtime", "celld");
+  const conn = join(dir, "conn.json");
+  for (const args of [["install", "--runtime", "celld"], ["kernel", "--runtime", "celld", "--conn", conn]]) {
+    const r = cli(dir, ...args);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /the celld runtime was removed in 0\.21\.0 \(celld is archived\); use workerd/);
+    assert.match(r.stderr, /cdp-kernel install --runtime workerd/);
+    assert.doesNotMatch(r.stderr, /unknown runtime/);
+    assert.equal(r.stdout, "");
+  }
+  assert.ok(!existsSync(join(dir, "kernels")), "install wrote nothing");
+  // Other unknown runtimes keep the plain error.
+  const other = cli(dir, "install", "--runtime", "nope");
+  assert.equal(other.status, 2);
+  assert.equal(other.stderr, "unknown runtime nope; expected node, deno, bun or workerd\n");
+});
+
+// What 0.20 and earlier wrote for `install --runtime celld`.
+function celldSpec(dir: string): string {
+  const spec = join(dir, "kernels", "cdp-celld");
+  mkdirSync(spec, { recursive: true });
+  const argv = [process.execPath, MAIN, "kernel", "--runtime", "celld", "--conn", "{connection_file}"];
+  writeFileSync(join(spec, "kernel.json"), JSON.stringify({ argv, language: "typescript", metadata: { runtime: "celld", version: "0.20.1" } }));
+  return spec;
+}
+
+test("an older cdp-celld kernelspec is still listed and uninstalled (#584)", (t) => {
+  const dir = dataDir(t);
+  let spec = celldSpec(dir);
+  const listed = cli(dir, "list");
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.match(listed.stdout, /^cdp-celld\s+celld\s+0\.20\.1\s/);
+
+  const r = cli(dir, "uninstall", "cdp-celld");
   assert.equal(r.status, 0, r.stderr);
-  const spec = JSON.parse(readFileSync(join(dir, "kernels", "cdp-celld", "kernel.json"), "utf8"));
-  assert.equal(spec.metadata.runtime, "celld");
-  assert.match(r.stderr, /deprecated/);
-  assert.match(r.stderr, /workerd/);
-  assert.match(r.stderr, /cdp-kernel install --runtime workerd/);
-  assert.doesNotMatch(r.stdout, /deprecated/);
-  // Other runtimes say nothing of the kind.
-  const w = cli(dir, "install", "--runtime", "workerd");
-  assert.equal(w.status, 0, w.stderr);
-  assert.doesNotMatch(w.stderr, /deprecated/);
-  assert.doesNotMatch(w.stdout, /deprecated/);
+  assert.match(r.stdout, /removed kernelspec cdp-celld/);
+  assert.ok(!existsSync(spec));
+
+  spec = celldSpec(dir);
+  const all = cli(dir, "uninstall", "--all");
+  assert.equal(all.status, 0, all.stderr);
+  assert.ok(!existsSync(spec));
 });

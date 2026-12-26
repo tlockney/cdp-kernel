@@ -90,6 +90,6 @@
   <text class="s" x="540" y="473" text-anchor="middle">Cells run</text>
 
   <line class="ln" x1="20" y1="518" x2="840" y2="518" stroke-dasharray="3 4"/>
-  <text class="l" x="20" y="540">Later: if the target exits (a crash, or a busy interrupt on Bun, workerd or celld), the host says why in the notebook and starts a new</text>
+  <text class="l" x="20" y="540">Later: if the target exits (a crash, or a busy interrupt on Bun or workerd), the host says why in the notebook and starts a new</text>
   <text class="l" x="20" y="556">target on the next cell, without the earlier state. On shutdown_request the host kills the target and exits.</text>
 </svg>

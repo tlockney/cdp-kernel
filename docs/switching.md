@@ -94,12 +94,12 @@ What cdp-kernel adds:
   [debugger](debugger.md), typed completion and inspection
   ([Inspection, completion and history](notebooks.md#inspection-completion-and-history)),
   and, on Node, an interrupt that keeps your variables.
-- The same notebook on Deno, Bun, workerd and celld
+- The same notebook on Deno, Bun and workerd
   ([Choosing a runtime](runtimes.md)).
 
 One behavior may differ from what you're used to. On Node and Deno, cells
 run as `deno jupyter` runs them: a top-level `const` stays constant, and
-any final expression is the cell's result. The Bun, workerd and celld
+any final expression is the cell's result. The Bun and workerd
 targets instead hoist declarations onto `globalThis`, the technique tslab
 and IJavascript use ([Bun](integration-bun.md#running-a-cell-without-replmode)).
 
@@ -126,4 +126,4 @@ runs JupyterLab, for the frontend; no Python kernel is involved
 ([Before you start](widgets.md#before-you-start)).
 
 Packages with native add-ons, such as nodejs-polars and @napi-rs/canvas,
-work on Node, Deno and Bun but not on workerd or celld.
+work on Node, Deno and Bun but not on workerd.
