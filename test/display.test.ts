@@ -181,6 +181,25 @@ test("format: Vega-Lite text/plain names a binned field and gives its range (#60
     await x({ field: "t", bin: true, type: "temporal" }, [{ t: "2026-03-01" }, { t: "2026-01-15" }]),
     line("bin(t) (temporal, 2026-01-15 to 2026-03-01)", 2),
   );
+  // Vega-Lite reads a field with a time unit as dates, whatever its type (#602).
+  const iso = [{ t: "2026-03-01" }, { t: "2026-01-15" }];
+  const dates = iso.map(({ t }) => ({ t: new Date(t) }));
+  const range = "2026-01-15T00:00:00.000Z to 2026-03-01T00:00:00.000Z";
+  assert.equal(await x({ field: "t", bin: "binned", timeUnit: "yearmonth" }, iso), line("yearmonth(t) (2026-01-15 to 2026-03-01)", 2));
+  assert.equal(
+    await x({ field: "t", bin: "binned", timeUnit: "yearmonth", type: "ordinal" }, iso),
+    line("yearmonth(t) (ordinal, 2026-01-15 to 2026-03-01)", 2),
+  );
+  assert.equal(
+    await x({ field: "t", bin: true, timeUnit: "year" }, dates.map(({ t }) => ({ t: t.getTime() }))),
+    line(`year(t) (${range})`, 2),
+  );
+  assert.equal(await x({ field: "t", bin: true }, dates), line(`bin(t) (${range})`, 2));
+  // Labels of bins made beforehand have no range.
+  assert.equal(
+    await x({ field: "b", bin: "binned", type: "ordinal" }, [{ b: "0-10" }, { b: "10-20" }]),
+    line("b (ordinal, 2 values)", 2),
+  );
   assert.equal(await x({ field: "ms", bin: true }, [{ ms: "slow" }, { ms: "fast" }]), line("bin(ms)", 2));
   assert.equal(
     await chartText({ $schema: LITE, data: { url: "d.json" }, mark: "bar", encoding: { x: { field: "ms", bin: true } } }),

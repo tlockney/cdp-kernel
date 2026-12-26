@@ -138,7 +138,7 @@ function encodingSummary(encoding, rows) {
     // A binned field is read along a number line, so its range says more
     // than its distinct values (#602). "binned" data was binned beforehand,
     // so the field keeps its own name.
-    const binned = def.aggregate === undefined && (def.bin === true || isObject(def.bin) || def.bin === "binned");
+    const binned = def.bin === true || isObject(def.bin) || def.bin === "binned";
     const prebinned = def.bin === "binned" || def.bin?.binned === true;
     if (def.aggregate !== undefined) name = `${def.aggregate}(${name})`;
     else if (def.timeUnit !== undefined) name = `${typeof def.timeUnit === "string" ? def.timeUnit : "time"}(${name})`;
@@ -147,8 +147,15 @@ function encodingSummary(encoding, rows) {
     const details = [];
     if (typeof type === "string") details.push(type);
     if (rows && typeof def.field === "string" && def.aggregate === undefined) {
-      // The range is of numbers, whatever the spec calls the field.
-      const stats = fieldStats(rows, def.field, binned && type !== "temporal" ? "quantitative" : type);
+      let stats = "";
+      if (binned) {
+        // A range of dates or of numbers, whatever type the spec gives.
+        const dates = type === "temporal" || def.timeUnit !== undefined ||
+          rows.some((row) => getField(row, def.field) instanceof Date);
+        stats = fieldStats(rows, def.field, dates ? "temporal" : "quantitative");
+      }
+      // Data binned beforehand can hold labels ("0-10"), which have a count.
+      if (!stats && (!binned || prebinned)) stats = fieldStats(rows, def.field, type);
       if (stats) details.push(stats);
     }
     parts.push(`${channel}=${clip(name, 40)}${details.length ? ` (${details.join(", ")})` : ""}`);
