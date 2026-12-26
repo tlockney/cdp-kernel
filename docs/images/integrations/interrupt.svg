@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 626" width="860" height="626" role="img" aria-label="The frontend's Interrupt button sends interrupt_request on the control socket, and the kernel host calls interrupt() on the target. On Node and Deno, a paused debugger is resumed, the host sends Runtime.terminateExecution on the control session and abandons the pending evaluate, and state is kept. On Bun, workerd and celld the host sends a ping: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't answer, so the runtime is killed and restarts on the next cell without the earlier state.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 626" width="860" height="626" role="img" aria-label="The frontend's Interrupt button sends interrupt_request on the control socket, and the kernel host calls interrupt() on the target. On Node and Deno, a paused debugger is resumed, the host sends Runtime.terminateExecution on the control session and abandons the pending evaluate, and state is kept. On Bun and workerd the host sends a ping: a waiting cell answers within 500 ms, so its request is abandoned and state kept; a busy cell can't answer, so the runtime is killed and restarts on the next cell without the earlier state.">
   <title>How an interrupt reaches a running cell on each kind of target</title>
   <style>
     .bg { fill: #ffffff; }
@@ -47,7 +47,7 @@
   <rect class="box" x="20" y="170" width="400" height="406" rx="6"/>
   <rect class="box" x="440" y="170" width="400" height="406" rx="6"/>
   <text class="t" x="220" y="194" text-anchor="middle">Node, Deno (CDP)</text>
-  <text class="t" x="640" y="194" text-anchor="middle">Bun, workerd, celld</text>
+  <text class="t" x="640" y="194" text-anchor="middle">Bun, workerd</text>
 
   <!-- Node and Deno -->
   <polygon class="inner" points="150,220 250,260 150,300 50,260"/>
@@ -72,7 +72,7 @@
   <text class="s" x="220" y="498" text-anchor="middle">Cell ends with “Interrupted”;</text>
   <text class="s" x="220" y="516" text-anchor="middle">busy or waiting, state is kept</text>
 
-  <!-- Bun, workerd, celld -->
+  <!-- Bun, workerd -->
   <rect class="acc" x="520" y="216" width="240" height="44" rx="4"/>
   <text class="s" x="640" y="242" text-anchor="middle">Send a ping request</text>
   <path class="ln" d="M640,260 V272" marker-end="url(#a)"/>

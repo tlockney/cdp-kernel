@@ -9,7 +9,6 @@ npm run install:deno        # kernelspec cdp-deno
 npm run install:node-deno   # kernelspec cdp-node-deno
 npm run install:bun         # kernelspec cdp-bun
 npm run install:workerd     # kernelspec cdp-workerd
-npm run install:celld       # kernelspec cdp-celld
 ```
 
 These kernelspecs point at the checkout, so don't move it after installing.
@@ -20,7 +19,7 @@ The target runtimes need to be installed as for a released kernel
 
 [`.devcontainer/devcontainer.json`](https://github.com/tlockney/cdp-kernel/blob/main/.devcontainer/devcontainer.json)
 builds the [container image](install.md#in-a-container) from the checkout,
-with every runtime and the six kernelspecs, then runs `npm ci` and installs
+with every runtime and the five kernelspecs, then runs `npm ci` and installs
 uv. Open the repository in a Codespace, or in VS Code with "Dev Containers:
 Reopen in Container", and the notebooks run with no other setup. Those
 kernelspecs run the checkout as it was when the container was built; after
@@ -33,7 +32,7 @@ starts JupyterLab on the forwarded port 8888.
 npm run check  # tsc --strict over src/ and test/
 npm test       # unit tests (node:test)
 npm run e2e    # conformance suite via jupyter_client/libzmq, on every target variant
-npm run test:lab   # an anywidget counter in real JupyterLab, headless Chromium (node, deno, bun, workerd, celld)
+npm run test:lab   # an anywidget counter in real JupyterLab, headless Chromium (node, deno, bun, workerd)
 uv run --with nbclient --with nbformat python examples/run_notebook.py   # Deno-style notebook on deno + node-deno
 ```
 
@@ -52,15 +51,13 @@ CLI: an installed npm bin, or `deno run -A src/main.ts` to test a Deno host.
 
 ### Latest runtime releases
 
-CI tests the versions `ci.yml` names (celld's is in
-`scripts/install-celld.sh`, which the container image uses too). The
-`Latest runtimes` workflow runs
+CI tests the versions `ci.yml` names. The `Latest runtimes` workflow runs
 the type check, unit tests and e2e suite each night against the newest
-release of Node, Deno, Bun, workerd, wrangler and celld, on Linux and
-macOS, so a runtime release that breaks the kernel shows up before a user
-finds it. Its run summary lists the versions it tested. A failed nightly
-run opens an issue, or comments on the one still open. A later passing
-nightly run closes that issue with a link to the run.
+release of Node, Deno, Bun, workerd and wrangler, on Linux and macOS, so a
+runtime release that breaks the kernel shows up before a user finds it. Its
+run summary lists the versions it tested. A failed nightly run opens an
+issue, or comments on the one still open. A later passing nightly run
+closes that issue with a link to the run.
 
 One more cell runs Node nightly, Deno canary and Bun canary as an early
 warning; its failures don't fail the run, open an issue, or keep one
@@ -70,8 +67,8 @@ to check a release the day it ships.
 
 ### Soak test
 
-`npm run soak` holds one kernel per runtime (Node, Deno, Bun, workerd and
-celld; name some to run only those) through 2000 requests in a seeded
+`npm run soak` holds one kernel per runtime (Node, Deno, Bun and
+workerd; name some to run only those) through 2000 requests in a seeded
 random mix: plain cells, console output, `display` and `update_display`,
 1 MiB text, PNG results up to 512 KiB, comm messages with binary buffers
 up to 1 MiB, `prompt()`, timers, thrown errors, `kernel_info` and

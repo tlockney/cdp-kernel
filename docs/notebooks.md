@@ -144,7 +144,7 @@ For Workers projects, see [Choosing a runtime](runtimes.md#workers-projects).
 ## Interrupt
 
 **Kernel › Interrupt** (the ■ button) stops the running cell and keeps
-your variables, except for a busy cell on Bun, workerd or celld, which
+your variables, except for a busy cell on Bun or workerd, which
 restarts the runtime (see [Choosing a runtime](runtimes.md)). Code that
 waits on something the interrupt can't reach, such as a comm reply, can
 watch [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal)
@@ -189,7 +189,7 @@ each match's kind (method, property, variable, ...) beside it.
 signature and JSDoc, then the runtime's view of the value, a preview and its
 properties (and a function's source at the second press). Nothing is run to
 get it. On Node and Deno the value is evaluated with V8's side-effect check
-(`throwOnSideEffect`), which also guards completion. Bun, workerd and celld
+(`throwOnSideEffect`), which also guards completion. Bun and workerd
 look the name up by property, without calling getters.
 
 Types for each runtime's globals and for your imports come from:
@@ -199,7 +199,7 @@ Types for each runtime's globals and for your imports come from:
 | Node | `@types/node` | the kernel's package cache |
 | Deno | `deno types` | Deno's cache, found with `deno info` (the project's import map applies) |
 | Bun | `@types/bun` | Bun's package cache |
-| workerd, celld | the project's `worker-configuration.d.ts` (`wrangler types`), else `@cloudflare/workers-types` | the kernel's package cache |
+| workerd | the project's `worker-configuration.d.ts` (`wrangler types`), else `@cloudflare/workers-types` | the kernel's package cache |
 
 A type package your project already has (in its `node_modules`) is used as
 is. Otherwise it's installed once into the kernel's package cache, in the

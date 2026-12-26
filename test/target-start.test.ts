@@ -77,12 +77,13 @@ test("a workerd driver that never answers is stopped when the start times out", 
   // A session that is open but never replies (#336).
   const host: WorkerHost = {
     runtime: "workerd test",
+    pids: [],
     channel: { send: () => {}, onMessage: () => {}, onClose: () => {}, close: () => {} },
     stop: () => void (stopped = true),
     onExit: () => {},
   };
   await assert.rejects(
-    WorkerdTarget.open(host, tmpdir(), events, "workerd", { startTimeoutMs: 200 }),
+    WorkerdTarget.open(host, tmpdir(), events, { startTimeoutMs: 200 }),
     /the workerd driver did not start within 0.2s/,
   );
   assert.equal(stopped, true, "the host was stopped");

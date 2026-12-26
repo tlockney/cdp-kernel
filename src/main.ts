@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // cdp-kernel CLI.
-//   cdp-kernel install [--runtime node|deno|bun|workerd|celld (deprecated)] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
-//   cdp-kernel kernel --runtime node|deno|bun|workerd|celld [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... --conn CONNECTION_FILE
+//   cdp-kernel install [--runtime node|deno|bun|workerd] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
+//   cdp-kernel kernel --runtime node|deno|bun|workerd [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... --conn CONNECTION_FILE
 //   cdp-kernel list
 //   cdp-kernel uninstall [NAME...] [--name NAME] [--all]
 //   cdp-kernel version
@@ -23,15 +23,17 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { CELLD_DEPRECATION } from "./celld-target.ts";
 import { Kernel, parseConnectionInfo } from "./kernel.ts";
-import type { RuntimeName } from "./target.ts";
+import { CELLD_REMOVED, isRuntime, type RuntimeName, runtimeError } from "./target-api.ts";
 import { isTypeStripperName, type TypeStripperName } from "./transform.ts";
 import { hostRuntime, kernelArgv, moduleOrigin, VERSION } from "./package.ts";
 import { jupyterDataDir, pinnedByManager, pruneStableCopies, stableExecPath, stableOrigin } from "./stable-install.ts";
 
-function isRuntime(value: unknown): value is RuntimeName {
-  return value === "node" || value === "deno" || value === "bun" || value === "workerd" || value === "celld";
+/** Runtimes a kernelspec of ours may record: celld's can still be listed and uninstalled (#584). */
+type SpecRuntime = RuntimeName | "celld";
+
+function isSpecRuntime(value: unknown): value is SpecRuntime {
+  return isRuntime(value) || value === "celld";
 }
 
 function kernelsDir(): string {
@@ -117,7 +119,6 @@ function install(
   };
   writeFileSync(join(dir, "kernel.json"), JSON.stringify(spec, null, 2) + "\n");
   console.log(`installed kernelspec ${name} -> ${dir}`);
-  if (runtime === "celld") console.error(`cdp-kernel: ${CELLD_DEPRECATION}`);
   const program = basename(process.execPath);
   if (exec !== process.execPath) {
     console.log(`runs ${program} via ${exec} (--pin to use ${process.execPath})`);
@@ -155,7 +156,7 @@ function prune(): void {
 interface InstalledSpec {
   name: string;
   dir: string;
-  runtime: RuntimeName;
+  runtime: SpecRuntime;
   version?: string;
   argv: string[];
 }
@@ -173,7 +174,7 @@ function readOwnSpec(name: string): InstalledSpec | undefined {
   }
   const argv = Array.isArray(spec.argv) ? spec.argv : [];
   const runtime = spec.metadata?.runtime;
-  if (!isRuntime(runtime) || !argv.includes("kernel") || !argv.includes("{connection_file}")) return undefined;
+  if (!isSpecRuntime(runtime) || !argv.includes("kernel") || !argv.includes("{connection_file}")) return undefined;
   const version = typeof spec.metadata?.version === "string" ? spec.metadata.version : undefined;
   return { name, dir, runtime, version, argv: argv.filter((a) => typeof a === "string") };
 }
@@ -230,7 +231,7 @@ function uninstall(names: string[], all: boolean): void {
 }
 
 const USAGE =
-  "usage: cdp-kernel install [--runtime node|deno|bun|workerd|celld (deprecated)] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd|celld (deprecated) --conn FILE | version";
+  "usage: cdp-kernel install [--runtime node|deno|bun|workerd] [--deno-compat] [--type-strip esbuild|sucrase] [--no-language-service] [--preload MODULE]... [--pin] | list | uninstall [NAME...] [--all] | kernel --runtime node|deno|bun|workerd --conn FILE | version";
 
 /** The command line, or exit 2 with the usage when it doesn't parse (an unknown option, a missing value). */
 function parseCommandLine() {
@@ -266,7 +267,7 @@ if (values.help || positionals[0] === "help") {
 
 const runtime = values.runtime;
 if (!isRuntime(runtime)) {
-  console.error(`unknown runtime ${runtime}; expected node, deno, bun, workerd or celld (deprecated)`);
+  console.error(runtime === "celld" ? `cdp-kernel: ${CELLD_REMOVED}` : runtimeError(runtime));
   process.exit(2);
 }
 

@@ -57,14 +57,13 @@ body:
         - cdp-node-deno
         - cdp-bun
         - cdp-workerd
-        - cdp-celld
     validations:
       required: true
   - type: input
     id: runtime-versions
     attributes:
       label: Host and target runtime versions
-      description: "`node --version`, `deno --version`, `bun --version`, `workerd --version` or `celld --version`, for the host and the target."
+      description: "`node --version`, `deno --version`, `bun --version` or `workerd --version`, for the host and the target."
       placeholder: "host node v26.1.0, target deno 2.9.6"
     validations:
       required: true

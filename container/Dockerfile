@@ -12,8 +12,7 @@
 # what's on npm. --build-arg CDPK_SOURCE=checkout packs the checkout
 # instead (CI on pull requests, the devcontainer).
 #
-# The runtime versions are the ones CI tests (ci.yml, docs/install.md);
-# celld's is in scripts/install-celld.sh.
+# The runtime versions are the ones CI tests (ci.yml, docs/install.md).
 
 ARG CDPK_SOURCE=npm
 ARG BASE_IMAGE=quay.io/jupyter/minimal-notebook:2026-10-12
@@ -55,12 +54,6 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 
-# celld isn't on npm. The kernel finds it on PATH as well as in
-# ~/.local/bin, where its installer puts it. The script holds the
-# version CI tests and checks the download's SHA-256.
-RUN --mount=source=scripts/install-celld.sh,target=/tmp/install-celld.sh \
-    sh /tmp/install-celld.sh /usr/local/bin
-
 # A workerd target uses the workerd on PATH when the notebook's directory
 # has no node_modules of its own. HOME is still jovyan's, so npm's cache
 # goes elsewhere: a root-owned ~/.npm would break `npm:` imports.
@@ -72,7 +65,7 @@ RUN --mount=from=package,source=/pkg,target=/pkg \
 # Kernelspecs go in a system data directory rather than the home
 # directory, so a volume mounted over /home/jovyan doesn't hide them.
 RUN export JUPYTER_DATA_DIR=/usr/local/share/jupyter \
- && for runtime in node deno bun workerd celld; do \
+ && for runtime in node deno bun workerd; do \
       cdp-kernel install --runtime "$runtime"; \
     done \
  && cdp-kernel install --runtime node --deno-compat

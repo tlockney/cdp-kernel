@@ -58,7 +58,7 @@ cdp-kernel.
   and how cells become runnable code.
 - [Runtime integrations](integrations.md): how the kernel drives each
   runtime, with diagrams: [Node and Deno](integration-cdp.md),
-  [Bun](integration-bun.md), [workerd and celld](integration-workers.md),
+  [Bun](integration-bun.md), [workerd](integration-workers.md),
   and [the browser](integration-browser.md), which runs
   the whole kernel in a web page.
 - The [feasibility study](feasibility-study.md) is the design

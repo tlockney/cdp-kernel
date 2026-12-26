@@ -278,7 +278,7 @@ jupyter.image(logo);
 
 The format is detected from the bytes, not the file name. Anything other
 than PNG or JPEG throws a `TypeError`; for SVG use `jupyter.svg`. On
-workerd and celld there is no file system, so pass bytes.
+workerd there is no file system, so pass bytes.
 
 A `Uint8Array` holding a PNG or JPEG is shown as an image without
 `jupyter.image` too (see [Values shown richly](#values-shown-richly-without-any-code)).
@@ -486,7 +486,7 @@ for (const item of ["eggs", "flour", "milk"]) {
 list;
 ```
 
-These four examples run on Node, Deno and Bun. On workerd and celld only
+These four examples run on Node, Deno and Bun. On workerd only
 vega-lite-api works: packages with native add-ons (Polars, @napi-rs/canvas)
 can't be bundled for workerd, and linkedom fails on an optional import of
 `canvas`. Deno's `deno jupyter` can also display WebGPU textures and
@@ -686,7 +686,7 @@ browser target and the Ganymede apps, unless the page serves its own
 copies ([`SQL_MODULES`](integration-browser.md)). It lasts until the kernel restarts
 or `await jupyter.sql.close()`. Interrupting the kernel stops a running
 query. `await jupyter.sql.connection()` returns DuckDB's own connection
-for anything the tag doesn't cover. workerd and celld have no DuckDB.
+for anything the tag doesn't cover. workerd has no DuckDB.
 
 ### Charts
 
@@ -760,8 +760,8 @@ vega and vega-lite (version 6), and [linkedom](https://github.com/WebReflection/
 for Plot where there is no DOM, load through the cell's import on first
 use, so a notebook that draws no chart loads none of them. A chart past
 2 MB of SVG logs a warning, as every point is in the notebook: aggregate
-or sample the data first, for example with `jupyter.sql`. workerd and
-celld bundle a cell's imports before it runs, so `jupyter.chart` can't
+or sample the data first, for example with `jupyter.sql`. workerd
+bundles a cell's imports before it runs, so `jupyter.chart` can't
 draw Vega-Lite or Plot there; a Plotly figure loads nothing in the kernel
 and works on every runtime.
 
@@ -926,8 +926,8 @@ shout ? greeting.toUpperCase() : greeting;
 
 When nothing can answer, `prompt` returns `null` and `confirm` returns
 `false`. That happens when the frontend has no input channel (some
-headless runners, such as `nbconvert --execute`), and always on workerd and
-celld. Code meant to run unattended should handle `null`.
+headless runners, such as `nbconvert --execute`), and always on
+workerd. Code meant to run unattended should handle `null`.
 
 ### Stopping on interrupt: `jupyter.signal`
 
@@ -965,8 +965,8 @@ accept it as is: `fetch(url, { signal: jupyter.signal })`,
 - Read it once, when the work starts, and keep it. The kernel can't tell
   which cell a timer callback or a later `await` belongs to, so reading
   `jupyter.signal` there gets the signal of whatever started last.
-- It behaves the same on every runtime. It matters most on Bun, workerd,
-  celld and the browser target, where an interrupted cell's pending work
+- It behaves the same on every runtime. It matters most on Bun, workerd
+  and the browser target, where an interrupted cell's pending work
   keeps running.
 
 ## Notebooks as programs
@@ -1067,7 +1067,7 @@ Notebooks written for `deno jupyter` use `Deno.jupyter` rather than
 | `cdp-deno` | yes | yes |
 | `cdp-node-deno` | yes | yes, through the Deno compatibility shim |
 | `cdp-node` | yes | no (`Deno` is undefined) |
-| `cdp-bun`, `cdp-workerd`, `cdp-celld` | yes | no |
+| `cdp-bun`, `cdp-workerd` | yes | no |
 
 On a Deno target, Deno's own `Deno.jupyter` throws outside `deno jupyter`,
 so the kernel wraps the `Deno` namespace: `Deno.jupyter` returns `jupyter`,
@@ -1112,16 +1112,16 @@ const { name, version } = jupyter.runtime; // "node", "22.12.0"
 `cdp-kernel ${jupyter.version} on ${name} ${version}`;
 ```
 
-`name` is `"node"`, `"deno"`, `"bun"`, `"workerd"`, `"celld"` or
+`name` is `"node"`, `"deno"`, `"bun"`, `"workerd"` or
 `"browser"`. `version` is the runtime's own version on Node, Deno and Bun;
-workerd, celld and the browser target can't tell it from inside, so it is
+workerd and the browser target can't tell it from inside, so it is
 `""` there. Both are read-only.
 
 ### Differences by runtime
 
 Everything on this page works on every runtime, except:
 
-| | Node, Deno | Bun | workerd, celld |
+| | Node, Deno | Bun | workerd |
 | --- | --- | --- | --- |
 | `jupyter.image(path)` | yes | yes | no file system: pass bytes |
 | `prompt`, `confirm` | yes | yes | return `null` / `false` |
@@ -1130,7 +1130,7 @@ Everything on this page works on every runtime, except:
 | `jupyter.sql` | yes | yes | no |
 | `jupyter.chart` | yes | yes | Plotly figures only |
 
-What counts as a cell's result also differs slightly on Bun, workerd and
-celld: only an expression statement at the very end of the cell is a
+What counts as a cell's result also differs slightly on Bun and workerd:
+only an expression statement at the very end of the cell is a
 result. [Choosing a runtime](runtimes.md) compares the runtimes, and
 [Known gaps](known-gaps.md) has the full list of differences.

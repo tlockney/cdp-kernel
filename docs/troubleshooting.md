@@ -7,8 +7,8 @@ say more.
 ## Where the kernel's messages go
 
 The kernel writes its diagnostics to standard error, prefixed with
-`[cdp-kernel]` (or `[cdp-kernel workerd]`, `[cdp-kernel celld]` for those
-runtimes' own output). The program that started the kernel collects it:
+`[cdp-kernel]` (or `[cdp-kernel workerd]` for workerd's
+own output). The program that started the kernel collects it:
 
 - **JupyterLab or Jupyter Notebook**: the terminal you ran `jupyter lab` in.
 - **Ganymede**: the terminal you ran `ganymede lab` or `ganymede serve`
@@ -23,8 +23,8 @@ unless noted below.
 
 1. Run `cdp-kernel list` (or `jupyter kernelspec list`, or
    `ganymede kernelspec list`). The cdp-kernel kernels are named
-   `cdp-node`, `cdp-deno`, `cdp-node-deno`, `cdp-bun`, `cdp-workerd` and
-   `cdp-celld`, unless installed with `--name`.
+   `cdp-node`, `cdp-deno`, `cdp-node-deno`, `cdp-bun` and `cdp-workerd`,
+   unless installed with `--name`.
 2. If it's missing, run `cdp-kernel install --runtime <runtime>` again
    (see [Install](install.md)).
 3. If it's listed but the frontend doesn't show it, the frontend may be
@@ -35,6 +35,25 @@ unless noted below.
 4. Restart JupyterLab, or in VS Code run **Developer: Reload Window**:
    both read the kernel list at startup. Under Ganymede,
    `ganymede kernelspec paths` prints the directories it searches.
+
+## A notebook still names `cdp-celld`
+
+cdp-kernel 0.21.0 removed the celld target, because celld has been
+archived upstream. Use workerd, which runs Workers, Durable Objects and a
+[Workers project's bindings](runtimes.md#workers-projects):
+
+```sh
+cdp-kernel install --runtime workerd
+cdp-kernel uninstall cdp-celld
+```
+
+Then open the notebook and pick `cdp-workerd` with **Kernel › Change
+Kernel**.
+
+An old `cdp-celld` kernelspec may keep running the release it was installed
+from until you uninstall it. One that runs the new code (from a checkout,
+say) exits at once, and the server log says `the celld runtime was removed
+in 0.21.0`.
 
 ## The kernel starts, then dies or never becomes ready
 
@@ -76,13 +95,13 @@ runs in (the target). The rest of the line says why. The usual causes:
 
 - The runtime isn't installed or isn't where the kernel looks for it:
   `bun` on `PATH`, `workerd` in the notebook folder's `node_modules` or on
-  `PATH`, `celld` in `~/.local/bin` or on `PATH`, or, under a JSR install,
+  `PATH`, or, under a JSR install,
   `node` on `PATH`. See [Install › Target runtimes](install.md#target-runtimes).
 - The runtime started but exited before it was ready, or took too long.
   The message includes what it printed, such as a version it refuses or
   a config error.
 
-A Workers or celld project whose config can't be read doesn't stop the
+A Workers project whose config can't be read doesn't stop the
 target: the kernel runs without the project's bindings and says so in the
 first cell's output.
 
@@ -110,7 +129,7 @@ it ran out of memory, or it crashed. The next cell starts a fresh one, so
 variables and imports from earlier cells are gone. Run the notebook again
 from the top.
 
-On Bun, workerd and celld, interrupting a cell that's busy computing (not
+On Bun and workerd, interrupting a cell that's busy computing (not
 awaiting) has the same effect, with its own notice: "was busy and can't be
 interrupted in place, so it was stopped". See [Known gaps](known-gaps.md).
 

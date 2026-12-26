@@ -2,7 +2,7 @@
 
 Each install writes a Jupyter kernelspec: `cdp-node`, `cdp-deno`,
 `cdp-node-deno` (Node with the Deno compatibility namespace), `cdp-bun`,
-`cdp-workerd`, or `cdp-celld` (deprecated: use `cdp-workerd`). Then pick the kernel in JupyterLab, VS
+or `cdp-workerd`. Then pick the kernel in JupyterLab, VS
 Code, or JupyterLab served by
 [Ganymede](https://ganymede-server.com/docs/install), which needs no
 Python.
@@ -21,7 +21,6 @@ cdp-kernel install --runtime deno
 cdp-kernel install --runtime node --deno-compat
 cdp-kernel install --runtime bun
 cdp-kernel install --runtime workerd
-cdp-kernel install --runtime celld   # deprecated: use workerd
 ```
 
 [What the kernelspec points at](#what-the-kernelspec-points-at) says which
@@ -96,9 +95,7 @@ host (a JSR install) it needs `node` on `PATH`. A Bun target needs `bun`
 (1.4 is what's been tested). A workerd target uses the `workerd` in the notebook
 directory's `node_modules` (a Workers project has one through wrangler),
 or the one on `PATH` (`npm install -g workerd`; 2026-10-15 is what's been
-tested). A celld target (deprecated: use workerd) uses `~/.local/bin/celld`, where celld's installer
-puts it, or the one on `PATH` (0.6.2 is what's been tested; celld has no
-Windows build).
+tested).
 
 ## Install options
 
@@ -106,10 +103,7 @@ Windows build).
 cdp-kernel install [--runtime RUNTIME] [--deno-compat] [--type-strip STRIPPER] [--no-language-service] [--preload MODULE]... [--pin] [--name NAME] [--display NAME]
 ```
 
-- `--runtime` is `node` (the default), `deno`, `bun`, `workerd` or `celld`.
-  celld is deprecated, because celld has been archived upstream: use
-  `workerd`, which also runs a Workers project's bindings
-  ([celld](runtimes.md#celld)). Installing it still works, and says so.
+- `--runtime` is `node` (the default), `deno`, `bun` or `workerd`.
 - `--deno-compat` adds a partial `Deno` namespace for notebooks written for
   `deno jupyter`. It only applies to `--runtime node`; with any other
   runtime it is ignored. See

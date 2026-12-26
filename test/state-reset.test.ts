@@ -2,7 +2,7 @@
 // cell or because it crashed, loses its state. The kernel marks the stderr
 // note with `cdp_kernel` metadata so a frontend needn't match the text
 // (#538). A fake Worker stands in for the browser target's driver; the
-// Bun, workerd and celld targets' reason is asserted in their own tests.
+// Bun and workerd targets' reason is asserted in their own tests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KernelCore } from "../src/kernel-core.ts";

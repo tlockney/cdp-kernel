@@ -3,8 +3,8 @@
 A Jupyter kernel for TypeScript and JavaScript, extracted from the one built
 into Deno 2.9.6 (`deno jupyter`), that runs notebooks on several JavaScript runtimes. The kernel
 host runs on Node or Deno; the code you type runs in a separate **target**
-runtime: Node or Deno over the Chrome DevTools Protocol, or Bun and workerd
-(and the deprecated celld), which evaluate cells in-process. In principle, anything else whose
+runtime: Node or Deno over the Chrome DevTools Protocol, or Bun and workerd,
+which evaluate cells in-process. In principle, anything else whose
 inspector speaks CDP works too. The kernel can also run inside a web page,
 with cells in a Web Worker and no server
 ([The browser](https://cdp-kernel.org/docs/integration-browser)).
@@ -39,7 +39,7 @@ runtime versions and frontends are supported, and what may change before
 - [Tables, SQL and charts](https://cdp-kernel.org/docs/jupyter-api#data):
   `jupyter.table`, `jupyter.sql` over DuckDB, and `jupyter.chart`, each
   with a text summary agents and consoles can read (SQL and charts on
-  every target but workerd and celld).
+  every target but workerd).
 - `prompt()` and `confirm()`, interrupt that keeps state, Shift-Tab
   inspection, completion and history.
 - [Typed help](https://cdp-kernel.org/docs/notebooks#inspection-completion-and-history)

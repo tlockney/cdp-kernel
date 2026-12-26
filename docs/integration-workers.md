@@ -1,38 +1,30 @@
-# workerd and celld
-
-> [!WARNING]
-> **Deprecated.** The celld target is deprecated and will be removed
-> ([#584](https://github.com/tlockney/cdp-kernel/issues/584)): celld has
-> been archived upstream. Use workerd, which also serves a Workers project
-> ([Workers projects](runtimes.md#workers-projects)).
+# workerd
 
 [workerd](https://github.com/cloudflare/workerd) is the runtime behind
-Cloudflare Workers, and [celld](https://github.com/denoland/celld) runs
-Workers and Durable Objects on your own storage. Both run V8, but neither
-can be driven like [Node and Deno](integration-cdp.md), for a reason
-specific to Workers: outside a request there is no I/O context. Code
-evaluated through workerd's inspector runs outside any request, so
-`setTimeout`, `fetch` and `crypto.randomUUID()` throw "Disallowed operation
-called within global scope".
+Cloudflare Workers. It runs V8, but it can't be driven like
+[Node and Deno](integration-cdp.md), for a reason specific to Workers:
+outside a request there is no I/O context. Code evaluated through workerd's
+inspector runs outside any request, so `setTimeout`, `fetch` and
+`crypto.randomUUID()` throw "Disallowed operation called within global
+scope".
 
 So cells run inside a request. The kernel ships a *driver Worker*
 (`runtime/workerd-worker.mjs`). The host opens one WebSocket session to it
 and sends every cell over that session, and every cell runs in that one
 request's I/O context. The host side is `src/workerd-target.ts`
-(`WorkerdTarget`); `src/workers-project.ts` and `src/celld-target.ts` add
-the ways of serving the driver. For what all runtimes share, start with
+(`WorkerdTarget`); `src/workers-project.ts` adds a second way of serving
+the driver. For what all runtimes share, start with
 [Runtime integrations](integrations.md).
 
-![The host's WorkerdTarget exchanges JSON messages with the driver Worker over one WebSocket session. The session runs through one of three hosts: workerd serve on a private Unix socket, a Workers project's Miniflare, or celld dev on a loopback TCP port. The host bundles each new import with esbuild and sends it with the cell.](images/integrations/workers-target.svg)
+![The host's WorkerdTarget exchanges JSON messages with the driver Worker over one WebSocket session. The session runs through one of two hosts: workerd serve on a private Unix socket, or a Workers project's Miniflare. The host bundles each new import with esbuild and sends it with the cell.](images/integrations/workers-target.svg)
 
 ## The driver Worker
 
 The driver is an ordinary module Worker with a `fetch` handler. When the
 host connects:
 
-1. It checks a per-launch token, from the `x-cdpk-token` header or a
-   `?token=` query parameter, against its `TOKEN` binding, and answers 403
-   if they differ.
+1. It checks a per-launch token, from the `x-cdpk-token` header, against
+   its `TOKEN` binding, and answers 403 if they differ.
 2. It answers anything that isn't a WebSocket upgrade with 426.
 3. On the first connection it installs the `__cdpk` shim, the `jupyter`
    namespace, `prompt`/`confirm` and `env`. (`console.log`,
@@ -48,12 +40,12 @@ sends on it is handled inside the request's I/O context, so:
 - Anything a cell creates carries over to the next cell: globals, a
   Durable Object stub, an open stream, a timer that's still pending.
 
-The driver's other bindings, `TOKEN`, `META` (the notebook's
-`import.meta` values), `CDPK_PARAMS` (the run's
-[parameters](jupyter-api.md#parameters-and-named-results)) and on workerd
-`UNSAFE`, are removed from what cells see, so a project can't use those
-names for its own bindings. Everything else becomes the global `env`, since a cell has no
-`fetch(request, env)` of its own to receive it.
+The driver's other bindings, `TOKEN`, `META` (the notebook's `import.meta`
+values), `CDPK_PARAMS` (the run's
+[parameters](jupyter-api.md#parameters-and-named-results)), `CDPK_VERSION`
+and `UNSAFE`, are removed from what cells see, so a project can't use those
+names for its own bindings. Everything else becomes the global `env`, since
+a cell has no `fetch(request, env)` of its own to receive it.
 
 ## The session
 
@@ -70,8 +62,7 @@ three kinds of message back:
   rejection nothing handles, after the cell has finished. Workers has no
   global `error` event, so the driver wraps `setTimeout`, `setInterval`
   and `queueMicrotask` callbacks to catch their errors, and the
-  rejections of the promises they return, since celld doesn't dispatch
-  `unhandledrejection`.
+  rejections of the promises they return.
 - `{ kind: "iopub", ... }` for `display()` and comm messages.
 
 The driver hands each request to the same `runtime/evaluator.mjs` the Bun
@@ -80,8 +71,7 @@ object ids, and cells come from the same `transformCellForEval`: top-level
 names become globals, and the cell runs in an async function for
 top-level `await`. [Running a cell without replMode](integration-bun.md#running-a-cell-without-replmode)
 explains that transform. The evaluator runs the script with the
-`UnsafeEval` binding on workerd, since workerd forbids `eval`
-otherwise, and with plain indirect `eval` on celld.
+`UnsafeEval` binding, since workerd forbids `eval` otherwise.
 
 Because output, display messages and replies all travel over one socket
 in order, no barrier markers are needed, and `flush()` returns at once:
@@ -118,18 +108,17 @@ loads: every import of it shows that error, and the eval reply tells the
 host to bundle it afresh, so the import after a fix loads the new code. TypeScript files a cell imports are compiled by esbuild as part
 of the bundle, `enum` included.
 
-## Three ways to serve the driver
+## Two ways to serve the driver
 
 The host picks how to run the driver when it launches the target:
 
-| | workerd | Workers project (Miniflare) | celld |
-|---|---|---|---|
-| When | `cdp-workerd`, no wrangler config | `cdp-workerd`, `wrangler.jsonc`, `wrangler.json` or `wrangler.toml` at or above the notebook | `cdp-celld` |
-| Runtime | `workerd serve` | The project's Miniflare, through its wrangler | `celld dev --no-watch` |
-| Session | Unix socket in a private temp directory | Miniflare's `dispatchFetch` | Loopback TCP |
-| Token | Header | Header | Query string |
-| `env` | Empty | The project's bindings | The project's bindings, if a project |
-| Code | `src/workerd-target.ts` (`RawWorkerd`) | `src/workers-project.ts` (`MiniflareHost`) | `src/celld-target.ts` (`CelldHost`) |
+| | workerd | Workers project (Miniflare) |
+|---|---|---|
+| When | `cdp-workerd`, no wrangler config | `cdp-workerd`, `wrangler.jsonc`, `wrangler.json` or `wrangler.toml` at or above the notebook |
+| Runtime | `workerd serve` | The project's Miniflare, through its wrangler |
+| Session | Unix socket in a private temp directory | Miniflare's `dispatchFetch` |
+| `env` | Empty | The project's bindings |
+| Code | `src/workerd-target.ts` (`RawWorkerd`) | `src/workers-project.ts` (`MiniflareHost`) |
 
 Each implements `WorkerHost`: it starts the runtime, opens the session,
 reports when the runtime exits, and stops it. `WorkerdTarget` itself
@@ -213,55 +202,6 @@ is killed with SIGKILL, the kernel's helper process stops it instead: the
 kernel finds the workerd that Miniflare started among its own child
 processes and registers it with the helper.
 
-### celld
-
-> [!WARNING]
-> **Deprecated.** celld has been archived upstream. Use workerd
-> (`cdp-kernel install --runtime workerd`) instead; the celld target
-> will be removed in a future release
-> ([#584](https://github.com/tlockney/cdp-kernel/issues/584)).
-
-celld runs the same driver, with three differences from workerd that
-shape `src/celld-target.ts`:
-
-- **No `UnsafeEval`.** celld allows a plain global `eval`, so the driver
-  uses that, and no experimental flag is needed.
-- **One module.** celld takes a single module, so `bundleDriver` bundles
-  the driver and, in a project, its `main` into `driver.mjs`, and the
-  config sets `no_bundle: true`. celld doesn't need esbuild of its own.
-- **TCP only.** celld listens on TCP. The host picks a free loopback port,
-  and since the built-in WebSocket can't set headers, the token goes in
-  the query string.
-
-`CelldHost.start`:
-
-1. Finds `celld`: `~/.local/bin/celld`, where celld's installer puts it,
-   since a Jupyter server's `PATH` often lacks that directory, else
-   `celld` on `PATH`.
-2. Writes `driver.mjs` and a generated `wrangler.jsonc` into a private
-   temporary directory or, in a project, into `.celld/cdp-kernel` beside
-   the project's config. The generated config copies the project's
-   compatibility settings and bindings (vars, KV, D1, R2, Durable Objects,
-   Queues, Workflows, services, Worker Loaders) and adds the token and
-   `META` as vars. It's written with mode 0600 because it holds the token.
-3. Runs `celld dev <dir> --host 127.0.0.1 --port <port> --no-watch`.
-4. Polls `http://127.0.0.1:<port>/?token=...` until the driver answers 426
-   (it's up, and wants a WebSocket), then opens the session.
-
-If celld reports "Address already in use", because another process took
-the port between the check and celld binding it, the start is retried up
-to three times. celld rejects `wrangler.toml`; a project that can't load
-is reported in the first cell, and the driver runs without it.
-
-`celld dev` runs its worker process in a separate process group and waits
-for it to stop gracefully, which a busy cell never allows. So stopping
-kills that process first, then `celld dev`. The generated files are
-removed when celld exits. If the kernel process itself is killed first,
-such as with SIGKILL, its helper process kills `celld dev` and its worker
-process and removes the temp directory; in a project, the generated files
-stay in `.celld/cdp-kernel`. A project's state stays there for the next
-kernel.
-
 ## Interrupts
 
 As on Bun, nothing can stop JavaScript that's running, so the host sends a
@@ -274,9 +214,8 @@ As on Bun, nothing can stop JavaScript that's running, so the host sends a
   [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal),
   so code that watches it can stop.
 - If not, the cell is busy. The host stops the runtime (`SIGKILL` for
-  workerd, `dispose()` for Miniflare, the process tree for celld) and the
-  next cell starts a new one without the earlier state. The cell's output
-  says so.
+  workerd, `dispose()` for Miniflare) and the next cell starts a new one
+  without the earlier state. The cell's output says so.
 
 See [Interrupts](integrations.md#interrupts) for a diagram.
 

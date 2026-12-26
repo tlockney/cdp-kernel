@@ -1,7 +1,7 @@
 {
   "name": "@tlockney/cdp-kernel",
   "version": "0.20.1",
-  "description": "Deno's Jupyter kernel, extracted to run notebooks on Node, Deno, Bun, workerd and celld",
+  "description": "Deno's Jupyter kernel, extracted to run notebooks on Node, Deno, Bun and workerd",
   "license": "MIT",
   "author": "Thomas Lockney <thomas@lockney.net>",
   "repository": {
@@ -72,7 +72,6 @@
     "install:node-deno": "node src/main.ts install --runtime node --deno-compat",
     "install:bun": "node src/main.ts install --runtime bun",
     "install:workerd": "node src/main.ts install --runtime workerd",
-    "install:celld": "node src/main.ts install --runtime celld",
     "prepack": "npm run build",
     "test": "node --test --test-timeout=300000 test/*.test.ts",
     "e2e": "uv run --with nbclient --with nbformat --with jupyter_client python test/e2e.py",

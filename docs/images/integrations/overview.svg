@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 546" width="860" height="546" role="img" aria-label="The Jupyter frontend talks ZeroMQ to the kernel host, the process Jupyter starts, which runs on Node or Deno. The host's KernelTarget sends cells, requests and interrupts to a separate target runtime, and results, output and messages come back: over CDP for Node and Deno, a pipe on fd 3 for Bun, and a WebSocket session to a driver Worker for workerd and celld. Only Node and Deno have the debugger and keep state when a busy cell is interrupted; workerd and celld have no prompt().">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 546" width="860" height="546" role="img" aria-label="The Jupyter frontend talks ZeroMQ to the kernel host, the process Jupyter starts, which runs on Node or Deno. The host's KernelTarget sends cells, requests and interrupts to a separate target runtime, and results, output and messages come back: over CDP for Node and Deno, a pipe on fd 3 for Bun, and a WebSocket session to a driver Worker for workerd. Only Node and Deno have the debugger and keep state when a busy cell is interrupted; workerd has no prompt().">
   <title>The kernel host speaks Jupyter and exchanges messages with one target runtime over one of three channels</title>
   <style>
     .bg { fill: #ffffff; }
@@ -89,7 +89,7 @@
   <rect class="warn" x="604" y="286" width="172" height="18" rx="9"/>
   <text class="l" x="690" y="299" text-anchor="middle">busy interrupt restarts it</text>
   <rect class="inner" x="592" y="320" width="236" height="110" rx="4"/>
-  <text class="t" x="604" y="342">workerd · celld</text>
+  <text class="t" x="604" y="342">workerd</text>
   <text class="lm" x="604" y="360">src/workerd-target.ts</text>
   <text class="lm" x="604" y="375">runtime/workerd-worker.mjs</text>
   <rect class="warn" x="604" y="386" width="82" height="18" rx="9"/>

@@ -222,7 +222,7 @@ name.
 
 **Throws** `TypeError`: The bytes are not PNG or JPEG, or the path can't be read.
 
-**Availability**: Paths need a file system: on workerd and celld pass bytes.
+**Availability**: Paths need a file system: on workerd pass bytes.
 
 ```ts
 jupyter.image("./chart.png");
@@ -371,7 +371,7 @@ notebook already has. An interrupt stops a running query.
 
 **Throws** `TypeError`: Called as a function rather than a tag.
 
-**Availability**: Node, Deno and Bun use `@duckdb/node-api`; the browser target (the Ganymede apps) uses duckdb-wasm from a CDN. Not on workerd or celld.
+**Availability**: Node, Deno and Bun use `@duckdb/node-api`; the browser target (the Ganymede apps) uses duckdb-wasm from a CDN. Not on workerd.
 
 ```ts cell
 const min = 2000;
@@ -559,7 +559,7 @@ destructuring, so the notebook also runs on its own.
 
 **Throws** `TypeError`: `GANYMEDE_PARAMS` is set but isn't a JSON object.
 
-**Availability**: Node, Deno, Bun, workerd and celld read the kernel's environment; the browser target takes `params` from its options.
+**Availability**: Node, Deno, Bun and workerd read the kernel's environment; the browser target takes `params` from its options.
 
 ```ts cell
 const { counter = "Fremont", days = 30 } = jupyter.params as { counter?: string; days?: number };
@@ -593,9 +593,9 @@ readonly runtime: { readonly name: string; readonly version: string };
 
 The target the cell runs on and that runtime's version: a frozen
 `{ name, version }`. `name` is `"node"`, `"deno"`, `"bun"`,
-`"workerd"`, `"celld"` or `"browser"`. `version` is the runtime's own
+`"workerd"` or `"browser"`. `version` is the runtime's own
 version (`"22.12.0"` for Node, for example) where the target can tell,
-and `""` where it can't: workerd, celld and the browser target.
+and `""` where it can't: workerd and the browser target.
 
 **Availability**: Every target.
 
@@ -1237,7 +1237,7 @@ box under the cell, and the cell waits for the answer.
 
 **Returns** `string | null`: The typed text, `defaultValue` for an empty answer, or `null` when nothing can answer (the frontend allows no input, as in `nbconvert --execute`).
 
-**Availability**: On workerd and celld it always returns `null`.
+**Availability**: On workerd it always returns `null`.
 
 ```ts
 const name = prompt("What's your name?", "world");
@@ -1264,7 +1264,7 @@ Ask a yes/no question in the notebook. `[y/N]` is added to the message.
 
 **Returns** `boolean`: `true` only for `y` or `Y`; `false` otherwise, and when nothing can answer.
 
-**Availability**: On workerd and celld it always returns `false`.
+**Availability**: On workerd it always returns `false`.
 
 ```ts
 if (confirm("Delete the cache?")) console.log("deleting");

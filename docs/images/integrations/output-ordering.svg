@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 380" width="860" height="380" role="img" aria-label="On Node and Deno the target writes a gated marker numbered 7 to stderr, then message 7 as a record on stdout, between the cell's other output. The host publishes the message only after both pipes reach 7, and holds pipe text after the marker until the message is out, so the frontend sees stream a, the display, then stream b. On Bun the message goes over fd 3 and both pipes carry the marker; workerd and celld need no markers.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 380" width="860" height="380" role="img" aria-label="On Node and Deno the target writes a gated marker numbered 7 to stderr, then message 7 as a record on stdout, between the cell's other output. The host publishes the message only after both pipes reach 7, and holds pipe text after the marker until the message is out, so the frontend sees stream a, the display, then stream b. On Bun the message goes over fd 3 and both pipes carry the marker; workerd needs no markers.">
   <title>Barrier markers keep pipe output and display messages in the order the cell produced them</title>
   <style>
     .bg { fill: #ffffff; }
@@ -83,5 +83,5 @@
   <text class="l" x="316" y="333">display_data published on iopub</text>
   <rect class="inner" x="518" y="322" width="28" height="14" rx="3"/>
   <text class="l" x="554" y="333">plain pipe text</text>
-  <text class="l" x="20" y="360">workerd and celld don’t need markers: output, messages and replies share one WebSocket, which keeps their order.</text>
+  <text class="l" x="20" y="360">workerd doesn’t need markers: output, messages and replies share one WebSocket, which keeps their order.</text>
 </svg>

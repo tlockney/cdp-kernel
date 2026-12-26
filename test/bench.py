@@ -10,8 +10,8 @@ cache are warm), and each kernel measures:
 - round trips (execute_request to idle) of a trivial cell and of a
   jupyter.display call;
 - the first npm: import in the kernel, from a warm cache;
-- an interrupt of a busy cell to the next cell's reply. On Bun, workerd
-  and celld that interrupt restarts the target; on Node and Deno it
+- an interrupt of a busy cell to the next cell's reply. On Bun and
+  workerd that interrupt restarts the target; on Node and Deno it
   doesn't.
 
 Prints a Markdown table of medians. --json PATH also writes every sample,
@@ -40,8 +40,8 @@ from e2e import ROOT, TIMEOUT, VARIANTS, cli_command
 
 RUNS = int(os.environ.get("CDPK_BENCH_RUNS", "5"))
 CELLS = int(os.environ.get("CDPK_BENCH_CELLS", "20"))
-DEFAULT = ["node", "deno", "bun", "workerd", "celld"]
-RESTARTS = ("bun", "workerd", "celld")
+DEFAULT = ["node", "deno", "bun", "workerd"]
+RESTARTS = ("bun", "workerd")
 
 TRIVIAL = "1"
 DISPLAY = 'await jupyter.display(jupyter.md`**bench**`)'
@@ -194,7 +194,6 @@ def versions(runtimes):
         "deno": ["deno", "--version"],
         "bun": ["bun", "--version"],
         "workerd": [str(ROOT / "node_modules/.bin/workerd"), "--version"],
-        "celld": [str(Path.home() / ".local/bin/celld"), "--version"],
     }
     out = {"host": f"{Path(host).name} {version([host, '--version'])}"}
     for r in runtimes:

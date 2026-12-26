@@ -56,12 +56,8 @@ export const WORKER_MODULES = [
 /** See BunTarget: how long an interrupted cell has to show it isn't busy. */
 export const INTERRUPT_GRACE_MS = 500;
 
-export function restartNote(runtime: string): string {
-  return `[cdp-kernel] ${runtime} was busy and can't be interrupted in place, so it was stopped; ` +
-    "it restarts on the next cell, without the earlier cells' state";
-}
-
-export const RESTART_NOTE = restartNote("workerd");
+export const RESTART_NOTE = "[cdp-kernel] workerd was busy and can't be interrupted in place, so it was stopped; " +
+  "it restarts on the next cell, without the earlier cells' state";
 
 // nodejs_compat is on by default from this compatibility date, and workerd
 // warns when it's also listed.
@@ -253,10 +249,10 @@ export interface WorkerHost {
   readonly channel: WsChannel;
   /**
    * The workerd processes that run the driver, for usage_request (#410).
-   * Left out where they aren't ours to measure (celld), and the reply
-   * then leaves the kernel's memory and CPU out.
+   * With none (Miniflare's can't be found without pgrep), the reply leaves
+   * the kernel's memory and CPU out.
    */
-  readonly pids?: readonly number[];
+  readonly pids: readonly number[];
   /** Stops the runtime; `now` even while a cell is busy. */
   stop(now: boolean): void;
   onExit(listener: (code: number | null) => void): void;
@@ -444,11 +440,8 @@ export class RawWorkerd implements WorkerHost {
 
 type Pending = { resolve: (reply: CdpParams) => void; reject: (err: Error) => void };
 
-/** A runtime that runs the driver Worker: workerd, or celld (src/celld-target.ts). */
-export type WorkersRuntime = "workerd" | "celld";
-
 export class WorkerdTarget implements KernelTarget {
-  readonly runtime: WorkersRuntime;
+  readonly runtime = "workerd";
   readonly versions: { runtime: string; engine: string };
   notice: string | undefined;
   readonly transform = transformCellForEval;
@@ -471,8 +464,7 @@ export class WorkerdTarget implements KernelTarget {
   #exitedOnce = false;
   readonly #startedAt = Date.now();
 
-  private constructor(host: WorkerHost, cwd: string, events: TargetEvents, runtime: WorkersRuntime) {
-    this.runtime = runtime;
+  private constructor(host: WorkerHost, cwd: string, events: TargetEvents) {
     this.#host = host;
     this.versions = { runtime: host.runtime, engine: "V8" };
     this.#cwd = cwd;
@@ -506,7 +498,7 @@ export class WorkerdTarget implements KernelTarget {
       }
     }
     host ??= await RawWorkerd.start(cwd, options.executable);
-    return await WorkerdTarget.open(host, cwd, events, "workerd", { notice, startTimeoutMs: options.startTimeoutMs });
+    return await WorkerdTarget.open(host, cwd, events, { notice, startTimeoutMs: options.startTimeoutMs });
   }
 
   /**
@@ -517,14 +509,13 @@ export class WorkerdTarget implements KernelTarget {
     host: WorkerHost,
     cwd: string,
     events: TargetEvents,
-    runtime: WorkersRuntime,
     options: { notice?: string; startTimeoutMs?: number } = {},
   ): Promise<WorkerdTarget> {
-    const target = new WorkerdTarget(host, cwd, events, runtime);
+    const target = new WorkerdTarget(host, cwd, events);
     let notice = options.notice;
     try {
       // A driver that never answers is stopped (#336).
-      const { v8, bindings, worker } = await withStartTimeout(target.#request("info"), `the ${runtime} driver`, options.startTimeoutMs);
+      const { v8, bindings, worker } = await withStartTimeout(target.#request("info"), "the workerd driver", options.startTimeoutMs);
       if (typeof v8 === "string" && v8) target.versions.engine = `V8 ${v8}`;
       if (host.project !== undefined) {
         const names = Array.isArray(bindings) ? bindings.map(String).sort().join(", ") : "";
@@ -651,7 +642,7 @@ export class WorkerdTarget implements KernelTarget {
       void this.#request("abort", { cell: cellRunning }).catch(() => {});
       return;
     }
-    this.#stopNote = restartNote(this.runtime);
+    this.#stopNote = RESTART_NOTE;
     this.#stopReason = "interrupt";
     this.#host.stop(true);
   }
@@ -718,8 +709,7 @@ export class WorkerdTarget implements KernelTarget {
 
   /** The workerd processes' resident memory and CPU time, from the OS (#410). */
   async usage(): Promise<TargetUsage> {
-    const pids = this.#host.pids ?? [];
-    return { startedAt: this.#startedAt, ...(await processesUsage(pids)) };
+    return { startedAt: this.#startedAt, ...(await processesUsage(this.#host.pids)) };
   }
 
   kill(): void {

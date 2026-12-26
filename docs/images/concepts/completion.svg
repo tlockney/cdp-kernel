@@ -45,7 +45,7 @@
   <rect class="inner" x="40" y="138" width="350" height="92" rx="4"/>
   <text class="s" x="56" y="158">Node, Deno: Runtime.evaluate with</text>
   <text class="s" x="56" y="176">throwOnSideEffect, then Runtime.getProperties</text>
-  <text class="s" x="56" y="200">Bun, workerd, celld: property lookup,</text>
+  <text class="s" x="56" y="200">Bun, workerd: property lookup,</text>
   <text class="s" x="56" y="216">without calling getters</text>
   <text class="l" x="40" y="252">Property names, globals, the cells' let and const;</text>
   <text class="l" x="40" y="268">for Shift-Tab, the value's preview and properties.</text>

@@ -34,4 +34,3 @@ body:
         - Deno
         - Bun
         - workerd
-        - celld
