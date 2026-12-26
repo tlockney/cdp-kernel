@@ -18,6 +18,7 @@ import { findWranglerConfig } from "./workers-project.ts";
 import { cacheRoot, VERSION } from "./package.ts";
 import { watchParent } from "./parent.ts";
 import { KernelCore } from "./kernel-core.ts";
+import { isRuntime, runtimeError } from "./target-api.ts";
 import { ZmqChannels } from "./zmq-channels.ts";
 import { UsageMeter } from "./usage.ts";
 import { crashReporter, reportUncaught } from "./crash-reports.ts";
@@ -161,6 +162,8 @@ export class Kernel {
       preload?: readonly string[];
     } = {},
   ) {
+    // A JavaScript caller can pass any string, which would otherwise run as Node (#584).
+    if (!isRuntime(runtime)) throw new Error(runtimeError(runtime));
     const notebookDir = options.notebookDir ?? process.cwd();
     let warning: string | null = null;
     let project: DenoProject | null = null;

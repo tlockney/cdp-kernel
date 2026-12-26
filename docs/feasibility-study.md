@@ -335,7 +335,7 @@ day-to-day use.
 | **cdp-kernel, Node target** | Released in 0.1 | High: TS, `npm:`/`jsr:`, display API, interrupt, stdin, widgets, debugger. `util.inspect` formatting | Maintenance; Windows (#32) | Node and V8's inspector, both long-lived |
 | **cdp-kernel, Deno target** | Released in 0.1 | Highest: Deno's own loader and project config, permissions model off, real `Deno.*` | None beyond the above | Rides the frozen runtime: 2.9.x LTS fixes until October 2027, then a fork's |
 | cdp-kernel, workerd target | Released in 0.3 | Medium: cells hoisted onto `globalThis`; a busy-cell interrupt restarts workerd; no debugger or stdin | Maintenance | Cloudflare's stated direction |
-| cdp-kernel, celld target | Released in 0.3 | Medium: as workerd, without `--experimental` | Maintenance; celld is young (0.6.2) | Depends on celld's future inside workerd |
+| cdp-kernel, celld target | Released in 0.3; removed in 0.21.0 | Medium: as workerd, without `--experimental` | None: removed | Ended when celld was archived upstream |
 | Bun backend | Released in 0.3 | Medium: cells hoisted onto `globalThis`; a busy-cell interrupt restarts Bun; no debugger or compat namespace | Maintenance | Depends on Bun |
 | rusty_v8 native host | Assessed ([below](#rusty-v8-and-ffi-surfaces)) | Whatever you rebuild | Large: event loop, module loader, web APIs, inspector wiring | rusty_v8 is supported; the rest is yours |
 | Native FFI shell (runtimed) | Assessed ([below](#rusty-v8-and-ffi-surfaces)) | Transport only | Medium, and it solves a solved problem | Good, but unnecessary |
@@ -400,10 +400,10 @@ onto `globalThis`, and changed the rest:
   the driver runs on the project's own Miniflare, with its bindings in `env`
   and its `main` as `worker`.
 
-celld (#25) runs the same driver Worker over the same session. It allows a
-plain global `eval`, so it needs no `--experimental`, and it listens on
-loopback TCP rather than a Unix socket. [workerd](integration-workers.md)
-describes the target as it works today.
+celld (#25) ran the same driver Worker over the same session. It allowed
+a plain global `eval`, so it needed no `--experimental`, and it listened
+on loopback TCP rather than a Unix socket. The celld target was removed
+in cdp-kernel 0.21.0, after celld was archived upstream.
 
 ## Bun
 

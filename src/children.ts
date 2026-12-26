@@ -6,7 +6,8 @@
 // runtimes' pids (#240): a detached sh reading this process's pipe, which
 // kills whatever is still registered, and removes the registered temp
 // directories, once the pipe closes. That covers what nothing in a runtime
-// can notice: a Node or Deno runtime stuck in a cell's synchronous loop, where the #219 watchdog never gets to run.
+// can notice: a Node or Deno runtime stuck in a cell's synchronous loop,
+// where the #219 watchdog never gets to run.
 import process from "node:process";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 

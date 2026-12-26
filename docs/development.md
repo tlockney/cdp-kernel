@@ -53,10 +53,11 @@ CLI: an installed npm bin, or `deno run -A src/main.ts` to test a Deno host.
 
 CI tests the versions `ci.yml` names. The `Latest runtimes` workflow runs
 the type check, unit tests and e2e suite each night against the newest
-release of Node, Deno, Bun, workerd and wrangler, on Linux and macOS, so a runtime release that breaks the kernel shows up before a user
-finds it. Its run summary lists the versions it tested. A failed nightly
-run opens an issue, or comments on the one still open. A later passing
-nightly run closes that issue with a link to the run.
+release of Node, Deno, Bun, workerd and wrangler, on Linux and macOS, so a
+runtime release that breaks the kernel shows up before a user finds it. Its
+run summary lists the versions it tested. A failed nightly run opens an
+issue, or comments on the one still open. A later passing nightly run
+closes that issue with a link to the run.
 
 One more cell runs Node nightly, Deno canary and Bun canary as an early
 warning; its failures don't fail the run, open an issue, or keep one

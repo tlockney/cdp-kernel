@@ -244,6 +244,17 @@ test("I/O objects and pending work carry over between cells: one session", { ski
   assert.ok(events.some((e) => "stream" in e && e.text === "later\n"), "a timer outlives its cell");
 });
 
+test("a timer callback that rejects with a primitive is reported once", { skip }, async (t) => {
+  const { events, run } = await launch(t);
+  await run("setTimeout(async () => { throw 'late'; }, 1)");
+  await new Promise((r) => setTimeout(r, 300));
+  // The next reply follows anything the worker sent before it.
+  await run("0");
+  const reports = events.flatMap((e) => "stream" in e && e.text.startsWith("Uncaught (in promise)") ? [e.text] : []);
+  assert.equal(reports.length, 1, reports.join(""));
+  assert.match(reports[0], /late/);
+});
+
 test("a cell waiting on nothing is interrupted in place", { skip }, async (t) => {
   const { target, run } = await launch(t);
   await run("globalThis.kept = 1");

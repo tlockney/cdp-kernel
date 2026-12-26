@@ -11,6 +11,23 @@ export type CdpRuntime = "node" | "deno";
 /** Bun and workerd have their own backends: src/bun-target.ts, src/workerd-target.ts. */
 export type RuntimeName = CdpRuntime | "bun" | "workerd";
 
+export function isRuntime(value: unknown): value is RuntimeName {
+  return value === "node" || value === "deno" || value === "bun" || value === "workerd";
+}
+
+/**
+ * What asking for celld gets, from the CLI and the library (#584). A
+ * cdp-celld kernelspec that runs this code prints it to the server log.
+ */
+export const CELLD_REMOVED =
+  "the celld runtime was removed in 0.21.0 (celld is archived); use workerd: " +
+  "cdp-kernel install --runtime workerd, and cdp-kernel uninstall cdp-celld to clear the old kernel";
+
+/** Why a runtime that isn't a `RuntimeName` is refused. */
+export function runtimeError(runtime: unknown): string {
+  return runtime === "celld" ? CELLD_REMOVED : `unknown runtime ${String(runtime)}; expected node, deno, bun or workerd`;
+}
+
 /** Every target: the runtimes a kernelspec names, and the browser's Worker (src/browser/). */
 export type TargetRuntime = RuntimeName | "browser";
 

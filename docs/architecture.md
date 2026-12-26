@@ -120,10 +120,10 @@ esbuild and acorn only rewrite the cell's text. Resolution happens when
   global cache). In a Deno project, a bare name Deno can't place is retried
   from the project's `node_modules` (`runtime/node-modules-resolve.mjs`).
   Only the cell transform comes from esbuild and acorn.
-- **workerd.** It can't load modules at runtime beyond its builtins, so
-  the host bundles whatever a cell imports with esbuild's
-  `build()` and sends the bundle with the cell (`src/workerd-target.ts`). In a Workers project, the project's `main` is
-  bundled the same way (`src/workers-project.ts`).
+- **workerd.** It can't load modules at runtime beyond its builtins, so the
+  host bundles whatever a cell imports with esbuild's `build()` and sends
+  the bundle with the cell (`src/workerd-target.ts`). In a Workers project,
+  the project's `main` is bundled the same way (`src/workers-project.ts`).
 
 ### Imported TypeScript files
 

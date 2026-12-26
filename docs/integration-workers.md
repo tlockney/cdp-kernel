@@ -2,10 +2,11 @@
 
 [workerd](https://github.com/cloudflare/workerd) is the runtime behind
 Cloudflare Workers. It runs V8, but it can't be driven like
-[Node and Deno](integration-cdp.md), for a reason specific to Workers: outside a request there is no I/O context. Code
-evaluated through workerd's inspector runs outside any request, so
-`setTimeout`, `fetch` and `crypto.randomUUID()` throw "Disallowed operation
-called within global scope".
+[Node and Deno](integration-cdp.md), for a reason specific to Workers:
+outside a request there is no I/O context. Code evaluated through workerd's
+inspector runs outside any request, so `setTimeout`, `fetch` and
+`crypto.randomUUID()` throw "Disallowed operation called within global
+scope".
 
 So cells run inside a request. The kernel ships a *driver Worker*
 (`runtime/workerd-worker.mjs`). The host opens one WebSocket session to it
@@ -39,12 +40,12 @@ sends on it is handled inside the request's I/O context, so:
 - Anything a cell creates carries over to the next cell: globals, a
   Durable Object stub, an open stream, a timer that's still pending.
 
-The driver's other bindings, `TOKEN`, `META` (the notebook's
-`import.meta` values), `CDPK_PARAMS` (the run's
-[parameters](jupyter-api.md#parameters-and-named-results)),
-`CDPK_VERSION` and `UNSAFE`, are removed from what cells see, so a project can't use those
-names for its own bindings. Everything else becomes the global `env`, since a cell has no
-`fetch(request, env)` of its own to receive it.
+The driver's other bindings, `TOKEN`, `META` (the notebook's `import.meta`
+values), `CDPK_PARAMS` (the run's
+[parameters](jupyter-api.md#parameters-and-named-results)), `CDPK_VERSION`
+and `UNSAFE`, are removed from what cells see, so a project can't use those
+names for its own bindings. Everything else becomes the global `env`, since
+a cell has no `fetch(request, env)` of its own to receive it.
 
 ## The session
 
@@ -213,9 +214,8 @@ As on Bun, nothing can stop JavaScript that's running, so the host sends a
   [`jupyter.signal`](jupyter-api.md#stopping-on-interrupt-jupyter-signal),
   so code that watches it can stop.
 - If not, the cell is busy. The host stops the runtime (`SIGKILL` for
-  workerd, `dispose()` for Miniflare) and the next
-  cell starts a new one without the earlier state. The cell's output
-  says so.
+  workerd, `dispose()` for Miniflare) and the next cell starts a new one
+  without the earlier state. The cell's output says so.
 
 See [Interrupts](integrations.md#interrupts) for a diagram.
 

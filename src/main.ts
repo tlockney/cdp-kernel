@@ -24,22 +24,10 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Kernel, parseConnectionInfo } from "./kernel.ts";
-import type { RuntimeName } from "./target.ts";
+import { CELLD_REMOVED, isRuntime, type RuntimeName, runtimeError } from "./target-api.ts";
 import { isTypeStripperName, type TypeStripperName } from "./transform.ts";
 import { hostRuntime, kernelArgv, moduleOrigin, VERSION } from "./package.ts";
 import { jupyterDataDir, pinnedByManager, pruneStableCopies, stableExecPath, stableOrigin } from "./stable-install.ts";
-
-function isRuntime(value: unknown): value is RuntimeName {
-  return value === "node" || value === "deno" || value === "bun" || value === "workerd";
-}
-
-/**
- * What `--runtime celld` gets, on every command (#584). A cdp-celld
- * kernelspec that runs this code prints it to the server log.
- */
-const CELLD_REMOVED =
-  "the celld runtime was removed in 0.21.0 (celld is archived); use workerd: " +
-  "cdp-kernel install --runtime workerd, and cdp-kernel uninstall cdp-celld to clear the old kernel";
 
 /** Runtimes a kernelspec of ours may record: celld's can still be listed and uninstalled (#584). */
 type SpecRuntime = RuntimeName | "celld";
@@ -278,12 +266,8 @@ if (values.help || positionals[0] === "help") {
 }
 
 const runtime = values.runtime;
-if (runtime === "celld") {
-  console.error(`cdp-kernel: ${CELLD_REMOVED}`);
-  process.exit(2);
-}
 if (!isRuntime(runtime)) {
-  console.error(`unknown runtime ${runtime}; expected node, deno, bun or workerd`);
+  console.error(runtime === "celld" ? `cdp-kernel: ${CELLD_REMOVED}` : runtimeError(runtime));
   process.exit(2);
 }
 

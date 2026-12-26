@@ -66,7 +66,7 @@ Object.assign(console, {
 function reportUncaught(kind, err) {
   emit({ kind: "stream", name: "stderr", text: `${kind}: ${err instanceof Error ? (err.stack ?? err.message) : inspect(err)}\n` });
 }
-// A rejection both runtimes' events report is shown once.
+// A rejection that both of the events below report is shown once.
 const reported = new WeakSet();
 function reportRejection(reason) {
   if (typeof reason === "object" && reason !== null) {

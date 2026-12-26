@@ -7,6 +7,8 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Kernel, parseConnectionInfo } from "../src/kernel.ts";
+import { CELLD_REMOVED, type RuntimeName } from "../src/target-api.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
@@ -296,6 +298,15 @@ test("install and kernel --runtime celld exit 2 with a message naming workerd (#
   const other = cli(dir, "install", "--runtime", "nope");
   assert.equal(other.status, 2);
   assert.equal(other.stderr, "unknown runtime nope; expected node, deno, bun or workerd\n");
+});
+
+test("the library's Kernel rejects celld and other unknown runtimes (#584)", () => {
+  const conn = parseConnectionInfo(
+    JSON.stringify({ shell_port: 1, iopub_port: 2, stdin_port: 3, control_port: 4, hb_port: 5 }),
+  );
+  assert.throws(() => new Kernel(conn, "celld" as RuntimeName), { message: CELLD_REMOVED });
+  assert.match(CELLD_REMOVED, /removed in 0\.21\.0 .*use workerd/);
+  assert.throws(() => new Kernel(conn, "nope" as RuntimeName), { message: "unknown runtime nope; expected node, deno, bun or workerd" });
 });
 
 // What 0.20 and earlier wrote for `install --runtime celld`.
