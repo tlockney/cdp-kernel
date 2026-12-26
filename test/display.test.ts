@@ -156,6 +156,66 @@ test("format: Vega-Lite text/plain shows aggregates and a data URL without range
   );
 });
 
+test("format: Vega-Lite text/plain names a binned field and gives its range (#602)", async () => {
+  const values = [{ ms: 12 }, { ms: 40 }, { ms: 40.5 }, { ms: 3 }];
+  const x = async (def: object, rows: object[] = values) =>
+    await chartText({ $schema: LITE, data: { values: rows }, mark: "bar", encoding: { x: def } });
+  const line = (part: string, rows = 4) => `Vega-Lite bar chart: x=${part}, ${rows} rows`;
+  assert.equal(
+    await chartText({
+      $schema: LITE,
+      data: { values },
+      mark: "bar",
+      encoding: { x: { field: "ms", bin: true }, y: { aggregate: "count" } },
+    }),
+    "Vega-Lite bar chart: x=bin(ms) (3 to 40.5), y=count(), 4 rows",
+  );
+  assert.equal(await x({ field: "ms", bin: { maxbins: 24 }, type: "Q" }), line("bin(ms) (quantitative, 3 to 40.5)"));
+  assert.equal(await x({ field: "ms", bin: true, type: "ordinal" }), line("bin(ms) (ordinal, 3 to 40.5)"));
+  // Already binned, so the field keeps its name.
+  assert.equal(await x({ field: "ms", bin: "binned" }), line("ms (3 to 40.5)"));
+  assert.equal(await x({ field: "ms", bin: { binned: true, step: 5 } }), line("ms (3 to 40.5)"));
+  assert.equal(await x({ field: "ms", bin: false }), line("ms (4 values)"));
+  assert.equal(await x({ field: "ms", bin: null, type: "nominal" }), line("ms (nominal, 4 values)"));
+  assert.equal(
+    await x({ field: "t", bin: true, type: "temporal" }, [{ t: "2026-03-01" }, { t: "2026-01-15" }]),
+    line("bin(t) (temporal, 2026-01-15 to 2026-03-01)", 2),
+  );
+  // Vega-Lite reads a field with a time unit as dates, whatever its type (#602).
+  const iso = [{ t: "2026-03-01" }, { t: "2026-01-15" }];
+  const dates = iso.map(({ t }) => ({ t: new Date(t) }));
+  const range = "2026-01-15T00:00:00.000Z to 2026-03-01T00:00:00.000Z";
+  assert.equal(await x({ field: "t", bin: "binned", timeUnit: "yearmonth" }, iso), line("yearmonth(t) (2026-01-15 to 2026-03-01)", 2));
+  assert.equal(
+    await x({ field: "t", bin: "binned", timeUnit: "yearmonth", type: "ordinal" }, iso),
+    line("yearmonth(t) (ordinal, 2026-01-15 to 2026-03-01)", 2),
+  );
+  assert.equal(
+    await x({ field: "t", bin: true, timeUnit: "year" }, dates.map(({ t }) => ({ t: t.getTime() }))),
+    line(`year(t) (${range})`, 2),
+  );
+  assert.equal(await x({ field: "t", bin: true }, dates), line(`bin(t) (${range})`, 2));
+  // Labels of bins made beforehand have no range.
+  assert.equal(
+    await x({ field: "b", bin: "binned", type: "ordinal" }, [{ b: "0-10" }, { b: "10-20" }]),
+    line("b (ordinal, 2 values)", 2),
+  );
+  assert.equal(await x({ field: "ms", bin: true }, [{ ms: "slow" }, { ms: "fast" }]), line("bin(ms)", 2));
+  assert.equal(
+    await chartText({ $schema: LITE, data: { url: "d.json" }, mark: "bar", encoding: { x: { field: "ms", bin: true } } }),
+    "Vega-Lite bar chart: x=bin(ms), data from d.json",
+  );
+  assert.equal(
+    await chartText({
+      $schema: LITE,
+      data: { values },
+      repeat: ["ms"],
+      spec: { mark: "bar", encoding: { x: { field: { repeat: "repeat" }, bin: true } } },
+    }),
+    "Vega-Lite chart repeated over ms, 4 rows\n  each panel: bar chart: x=bin(repeat repeat)",
+  );
+});
+
 test("format: Vega-Lite text/plain gives a line per layer, view and panel", async () => {
   const values = [{ a: 1, b: "x" }, { a: 3, b: "y" }];
   assert.equal(
