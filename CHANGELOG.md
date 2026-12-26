@@ -6,6 +6,8 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+## 0.20.1 (2026-12-26)
+
 - `jupyter.controls` draw in an app that minifies the browser kernel, such as
   Ganymede's. Each control showed a syntax error there ([#609](https://github.com/tlockney/cdp-kernel/issues/609)).
 - docs: chart gallery page with 29 chart examples, Plotly outputs drawn on the docs
