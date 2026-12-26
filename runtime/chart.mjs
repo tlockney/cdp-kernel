@@ -197,7 +197,21 @@ export function composeSVG(inner, { title, subtitle, caption, legend }) {
 
 // --- Summaries ----------------------------------------------------------------
 
-function markName(mark) {
+/**
+ * Plot.hexagon makes a Dot mark, labelled "dot"; only its symbol object
+ * says it draws hexagons (#602). undefined for a Plot that can't say.
+ */
+function hexagonSymbol(Plot) {
+  try {
+    return Plot.hexagon([]).symbol;
+  } catch {
+    // The mark keeps its own name.
+    return undefined;
+  }
+}
+
+function markName(mark, hexagon) {
+  if (hexagon !== undefined && mark?.symbol === hexagon) return "hexagon";
   if (typeof mark?.ariaLabel === "string" && mark.ariaLabel) return mark.ariaLabel;
   return mark?.constructor?.name?.toLowerCase() ?? "mark";
 }
@@ -218,9 +232,10 @@ function describeScale(name, scale) {
 }
 
 /** A few lines about a Plot chart, for readers that can't see it. */
-export function summarizePlot(element, options) {
+export function summarizePlot(element, options, Plot) {
   const marks = (Array.isArray(options.marks) ? options.marks.flat(Infinity) : []).filter(isObject);
-  const names = [...new Set(marks.map(markName))];
+  const hexagon = hexagonSymbol(Plot);
+  const names = [...new Set(marks.map((mark) => markName(mark, hexagon)))];
   const scales = ["x", "y", "fx", "fy", "color", "r", "opacity", "symbol"]
     .map((name) => (typeof element?.scale === "function" ? describeScale(name, element.scale(name)) : null))
     .filter(Boolean);
@@ -471,7 +486,7 @@ export function createChart({ importModule, summarizeSpec, warn = (m) => console
     const form = color?.legend === "ramp" || color?.legend === "swatches" ? color.legend : undefined;
     const legend = scale ? legendSVG({ ...scale, label: scale.label ?? color.label }, width, form) : undefined;
     const svg = composeSVG(inner, { title, subtitle, caption, legend });
-    return { "image/svg+xml": withNamespace(svg), "text/plain": summarizePlot(element, options) };
+    return { "image/svg+xml": withNamespace(svg), "text/plain": summarizePlot(element, options, Plot) };
   }
 
   function chart(first, second) {

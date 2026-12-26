@@ -21,7 +21,7 @@ export function composeSVG(
   inner: string,
   parts: { title?: string; subtitle?: string; caption?: string; legend?: { svg: string; height: number } },
 ): string;
-export function summarizePlot(element: unknown, options: Record<string, unknown>): string;
+export function summarizePlot(element: unknown, options: Record<string, unknown>, Plot?: unknown): string;
 export function createChart(options: {
   importModule: (specifier: string) => Promise<any>;
   summarizeSpec?: (spec: Record<string, unknown>) => string | undefined;

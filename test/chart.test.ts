@@ -231,6 +231,26 @@ test("{ spec: true } keeps a Vega-Lite v4 spec under the v4 type; null options a
   assert.ok("image/svg+xml" in (await show(chart({ mark: "bar" }, null))));
 });
 
+test("Plot: a hexagon mark is named for its shape, not \"dot\" (#602)", async () => {
+  const { chart } = setup();
+  const hexagon = { draw() {} };
+  const mark = (symbol?: object) => ({ ariaLabel: "dot", symbol, data: [1, 2] });
+  const { Plot } = fakePlot();
+  const hexPlot = { ...Plot, hexagon: () => mark(hexagon) };
+  const names = async (plot: object, marks: object[]) =>
+    ((await show(chart(plot, { marks })))["text/plain"] as string).split(" chart")[0];
+  assert.equal(await names(hexPlot, [mark(hexagon)]), "Plot hexagon");
+  assert.equal(await names(hexPlot, [mark(hexagon), mark({ draw() {} })]), "Plot hexagon, dot");
+  // A symbol per point leaves the mark without one.
+  assert.equal(await names(hexPlot, [mark()]), "Plot dot");
+  // A Plot that can't say keeps the marks' own names.
+  assert.equal(await names(Plot, [mark(hexagon), mark()]), "Plot dot");
+  const broken = () => {
+    throw new Error("no hexagon");
+  };
+  assert.equal(await names({ ...Plot, hexagon: broken }, [mark(hexagon)]), "Plot dot");
+});
+
 test("legends: swatches for categories, a ramp for a continuous scale", () => {
   const cat = legendSVG(scale("ordinal", ["a", "b"], "kind"), 400);
   assert.match(cat.svg, /<rect x="0" y="16" width="10" height="10" fill="#111111"\/>/);

@@ -6,6 +6,10 @@ Issue and pull request numbers refer to
 
 ## Unreleased
 
+- `jupyter.chart` summaries name a `Plot.hexagon` mark "hexagon", not
+  "dot", and give a binned Vega-Lite field's range, not its count of distinct
+  values ([#602](https://github.com/tlockney/cdp-kernel/issues/602)).
+
 ## 0.20.1 (2026-12-26)
 
 - `jupyter.controls` draw in an app that minifies the browser kernel, such as

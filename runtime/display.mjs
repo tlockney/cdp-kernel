@@ -125,19 +125,30 @@ function fieldStats(rows, field, type) {
   return `${distinct.size} ${distinct.size === 1 ? "value" : "values"}`;
 }
 
+function isObject(value) {
+  return value !== null && typeof value === "object";
+}
+
 function encodingSummary(encoding, rows) {
   const parts = [];
   for (const [channel, def] of Object.entries(encoding)) {
     if (channel === "tooltip" || def === null || typeof def !== "object" || Array.isArray(def)) continue;
     if (def.field === undefined && def.aggregate === undefined) continue;
     let name = typeof def.field === "string" ? def.field : def.field?.repeat ? `repeat ${def.field.repeat}` : "";
+    // A binned field is read along a number line, so its range says more
+    // than its distinct values (#602). "binned" data was binned beforehand,
+    // so the field keeps its own name.
+    const binned = def.aggregate === undefined && (def.bin === true || isObject(def.bin) || def.bin === "binned");
+    const prebinned = def.bin === "binned" || def.bin?.binned === true;
     if (def.aggregate !== undefined) name = `${def.aggregate}(${name})`;
     else if (def.timeUnit !== undefined) name = `${typeof def.timeUnit === "string" ? def.timeUnit : "time"}(${name})`;
+    else if (binned && !prebinned) name = `bin(${name})`;
     const type = VL_TYPES[def.type] ?? def.type;
     const details = [];
     if (typeof type === "string") details.push(type);
     if (rows && typeof def.field === "string" && def.aggregate === undefined) {
-      const stats = fieldStats(rows, def.field, type);
+      // The range is of numbers, whatever the spec calls the field.
+      const stats = fieldStats(rows, def.field, binned && type !== "temporal" ? "quantitative" : type);
       if (stats) details.push(stats);
     }
     parts.push(`${channel}=${clip(name, 40)}${details.length ? ` (${details.join(", ")})` : ""}`);
