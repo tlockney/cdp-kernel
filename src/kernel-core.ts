@@ -147,6 +147,9 @@ interface InputAnswer {
 
 const NO_INPUT: InputAnswer = { value: null, interrupted: false };
 
+/** The target's iopub messages that show in a cell's output. */
+const OUTPUT_MESSAGES = new Set(["display_data", "update_display_data", "execute_result", "error", "clear_output"]);
+
 /** A shell message waiting its turn on the main shell or a subshell. */
 interface Queued extends Received {
   /** Queued behind a cell that failed: answered as aborted (#123). */
@@ -262,6 +265,13 @@ export class KernelCore {
   #targetStarting: Promise<KernelTarget> | null = null;
   #executionCount = 0;
   #parent: JsonObject = {};
+  /** The last execute_request that wasn't silent: late output is shown under it (tlockney/ganymede#1266). */
+  #visibleCell: JsonObject | null = null;
+  /**
+   * Cells and comm handlers not yet through the flush after them, whose output
+   * can still be in the pipe. Unlike #running, which is what interrupts see.
+   */
+  #unflushed = 0;
   #allowStdin = false;
   /** Cells and comm handlers running in the target. */
   #running = 0;
@@ -460,6 +470,7 @@ export class KernelCore {
     const parent = msg.header;
     let handled = false;
     this.#running++;
+    this.#unflushed++;
     try {
       const result = await target.dispatchComm(type, msg.content, msg.metadata, msg.buffers);
       if ("error" in result) {
@@ -473,8 +484,9 @@ export class KernelCore {
       this.#publish("stream", { name: "stderr", text: `${type} handler interrupted\n` }, { parent });
     } finally {
       this.#running--;
+      await target.flush().catch(() => {});
+      this.#unflushed--;
     }
-    await target.flush().catch(() => {});
     if (type === "comm_open") {
       if (handled) {
         this.#comms.set(commId, String(msg.content.target_name ?? ""));
@@ -535,7 +547,7 @@ export class KernelCore {
 
   #targetEvents(): TargetEvents {
     return {
-      stream: (name, text) => this.#publish("stream", { name, text }),
+      stream: (name, text) => this.#publish("stream", { name, text }, { parent: this.#outputParent() }),
       message: (msg) =>
         void this.#onTargetMessage(msg).catch((err) => {
           this.#log(`error handling target message: ${err}`);
@@ -560,6 +572,7 @@ export class KernelCore {
           const text = note ?? `[cdp-kernel] ${this.#runtime} exited (${code}); restarting on next cell`;
           // The metadata tells a frontend the runtime's state is gone, so it needn't match the text.
           this.#publish("stream", { name: "stderr", text: `\n${text}\n` }, {
+            parent: this.#outputParent(),
             metadata: { cdp_kernel: { state_reset: true, reason, runtime: this.#runtime } },
           });
         }
@@ -573,6 +586,7 @@ export class KernelCore {
       this.#publish(msg.msg_type, msg.content, {
         metadata: msg.metadata,
         buffers: msg.buffers.map(fromBase64),
+        parent: OUTPUT_MESSAGES.has(msg.msg_type) ? this.#outputParent() : this.#parent,
       });
       return;
     }
@@ -659,6 +673,16 @@ export class KernelCore {
 
   #publish(msgType: string, content: JsonObject, extra: { metadata?: JsonObject; buffers?: Uint8Array[]; parent?: JsonObject } = {}): void {
     this.#channels.publish(this.#message(msgType, content, extra.parent ?? this.#parent, extra));
+  }
+
+  /**
+   * The parent for the target's output. With nothing running (a timer, an
+   * event listener), the last message handled may be a comm message or a
+   * silent request, which shows no output. The target doesn't say what made a
+   * line, so while one of those runs, earlier cells' output goes to it too.
+   */
+  #outputParent(): JsonObject {
+    return this.#unflushed === 0 && this.#visibleCell !== null ? this.#visibleCell : this.#parent;
   }
 
   #status(state: "busy" | "idle", parent: JsonObject): void {
@@ -1279,6 +1303,7 @@ export class KernelCore {
     }
     const count = this.#executionCount;
     this.#parent = parent;
+    if (!silent) this.#visibleCell = parent;
     this.#allowStdin = msg.content.allow_stdin === true;
     this.#status("busy", parent);
     // Silent requests broadcast nothing on iopub but status (#124).
@@ -1294,6 +1319,7 @@ export class KernelCore {
     // nteract's structured traceback, sent as the error message's metadata (#322).
     let structured: JsonObject | null = null;
     this.#running++;
+    this.#unflushed++;
     this.#cellRunning = true;
     try {
       const target = await this.#targetForCell();
@@ -1340,6 +1366,7 @@ export class KernelCore {
       }
     } finally {
       this.#running--;
+      this.#unflushed--;
       this.#cellRunning = false;
     }
     // The result and error are shown: nothing refers to them any more (#286).

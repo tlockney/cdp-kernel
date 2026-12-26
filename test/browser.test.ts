@@ -67,6 +67,7 @@ const kernel = startBrowserKernel({
 });
 globalThis.kernel = kernel;
 const seen = [];
+globalThis.seen = seen;
 kernel.onMessage((channel, msg) => seen.push({ channel, msg }));
 function header(msg_type) {
   return { msg_id: crypto.randomUUID(), msg_type, session: "page", username: "test", date: new Date().toISOString(), version: "5.3" };
@@ -303,6 +304,28 @@ test("jupyter.sql fails when DuckDB's worker can't load, and retries on the next
   r = await execute("(await jupyter.sql`select 1 as x`).rows[0].x");
   assert.equal(of(r, "execute_reply")[0].status, "ok");
   assert.equal(result(r), "1");
+});
+
+test("a timer's output after a comm message or a silent request shows under its cell (tlockney/ganymede#1266)", { skip }, async (t) => {
+  const { execute, request, evaluate } = await open(t);
+  const between = {
+    comm: () => request("shell", "comm_msg", { comm_id: "nobody", data: {} }),
+    silent: () => request("shell", "execute_request", { code: "2", silent: true, store_history: false }),
+  };
+  for (const [name, send] of Object.entries(between)) {
+    await execute(`setTimeout(() => console.log("late ${name}"), 500)`);
+    await send();
+    const late = `seen.find((m) => m.msg.header.msg_type === "stream" && m.msg.content.text.includes("late ${name}"))`;
+    // Not yet printed, so it comes after the message in between.
+    assert.equal(await evaluate<boolean>(`${late} !== undefined`), false, name);
+    for (let i = 0; i < 200 && !(await evaluate<boolean>(`${late} !== undefined`)); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const code = await evaluate<string>(
+      `seen.find((m) => m.msg.header.msg_type === "execute_input" && m.msg.parent_header.msg_id === ${late}.msg.parent_header.msg_id)?.msg.content.code`,
+    );
+    assert.match(code ?? "", new RegExp(`late ${name}`), name);
+  }
 });
 
 test("interrupting a busy cell restarts the Worker", { skip }, async (t) => {
