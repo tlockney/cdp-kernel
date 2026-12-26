@@ -1,16 +1,6 @@
 import type { Widget, WidgetState } from "./widget.d.mts";
 import type { JsonValue } from "./display.d.mts";
 
-/** The position count of a log-scale slider's range input. */
-export const LOG_POSITIONS: 1000;
-/** The range-input position (0 to 1000, not rounded) of `value` on a log scale from `min` to `max`. */
-export function logPosition(value: number, min: number, max: number): number;
-/**
- * The value at a range-input `position` (0 to 1000) on a log scale from `min` to `max`:
- * rounded to a multiple of `step` if given, else to 4 significant digits.
- */
-export function logValue(position: number, min: number, max: number, step?: number | null): number;
-
 /** The view module source of each control, as sent to the frontend. */
 export const VIEWS: { readonly [control in "slider" | "dropdown" | "checkbox" | "color" | "text"]: string };
 
