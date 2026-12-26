@@ -572,6 +572,7 @@ export class KernelCore {
           const text = note ?? `[cdp-kernel] ${this.#runtime} exited (${code}); restarting on next cell`;
           // The metadata tells a frontend the runtime's state is gone, so it needn't match the text.
           this.#publish("stream", { name: "stderr", text: `\n${text}\n` }, {
+            parent: this.#outputParent(),
             metadata: { cdp_kernel: { state_reset: true, reason, runtime: this.#runtime } },
           });
         }

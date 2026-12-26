@@ -318,7 +318,9 @@ test("a timer's output after a comm message or a silent request shows under its 
     const late = `seen.find((m) => m.msg.header.msg_type === "stream" && m.msg.content.text.includes("late ${name}"))`;
     // Not yet printed, so it comes after the message in between.
     assert.equal(await evaluate<boolean>(`${late} !== undefined`), false, name);
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    for (let i = 0; i < 200 && !(await evaluate<boolean>(`${late} !== undefined`)); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const code = await evaluate<string>(
       `seen.find((m) => m.msg.header.msg_type === "execute_input" && m.msg.parent_header.msg_id === ${late}.msg.parent_header.msg_id)?.msg.content.code`,
     );

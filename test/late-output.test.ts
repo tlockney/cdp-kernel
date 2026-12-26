@@ -51,7 +51,8 @@ async function start() {
     events.message({ kind: "iopub", msg_type, content: {}, metadata: {}, buffers: [], barrier: 0 });
   /** The parent of a line printed now. */
   const print = () => (events.stream("stdout", "late\n"), parentOf("stream"));
-  return { channels, hooks, idle, execute, comm, send, parentOf, print, stop: () => core.stopping() };
+  const exit = () => events.exit(137);
+  return { channels, hooks, idle, execute, comm, send, parentOf, print, exit, stop: () => core.stopping() };
 }
 
 test("late output after a comm message goes to the last visible cell", async () => {
@@ -71,6 +72,18 @@ test("late output after a silent cell goes to the last visible cell", async () =
     const cell = await execute();
     await execute(true);
     assert.equal(print(), cell);
+  } finally {
+    stop();
+  }
+});
+
+test("the note that an idle runtime exited goes to the last visible cell", async () => {
+  const { execute, comm, exit, parentOf, stop } = await start();
+  try {
+    const cell = await execute();
+    await comm();
+    exit();
+    assert.equal(parentOf("stream"), cell);
   } finally {
     stop();
   }
