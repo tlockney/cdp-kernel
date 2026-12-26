@@ -6,33 +6,30 @@
 //   const lr = jupyter.controls.slider({ label: "Learning rate", min: 0.0001, max: 1, scale: "log" });
 //   lr.get("value"); lr.on("change:value", (value, previous) => ...);
 //
-// The views are plain DOM. Each is written below as ordinary functions and
-// handed to the frontend as their source (`Function.prototype.toString`), so
-// the code that runs in the browser is the code that is read and tested
-// here. That is why the view functions and the helpers they share (`field`,
-// `logPosition`, `logValue`, `jsonEqual`, `optionItem`) refer to nothing outside themselves except
-// each other.
-
-/** How many positions a log-scale slider's range input has. */
-export const LOG_POSITIONS = 1000;
+// The views are plain DOM, written below as source text and sent to the
+// frontend as is. They can't be functions sent as their source
+// (`Function.prototype.toString`): an app that bundles the browser kernel
+// minifies this file, which renames the functions, or drops their names, and
+// leaves view modules that don't parse (#609). So the kernel doesn't share
+// code with them; the tests load the modules and run them.
 
 /**
- * The range-input position (0..LOG_POSITIONS) of `value` on a log scale
+ * The range-input position (0..1000) of `value` on a log scale
  * between `min` and `max`, not rounded.
  */
-export function logPosition(value, min, max) {
+const LOG_POSITION = `function logPosition(value, min, max) {
   const low = Math.log10(min);
   const high = Math.log10(max);
   const position = ((Math.log10(value) - low) / (high - low)) * 1000;
   return Math.min(1000, Math.max(0, position));
-}
+}`;
 
 /**
  * The value at a range-input `position` on a log scale between `min` and
  * `max`: 10^position, rounded to the nearest multiple of `step` when `step`
  * is a number, else to 4 significant digits, and kept within `min`..`max`.
  */
-export function logValue(position, min, max, step) {
+const LOG_VALUE = `function logValue(position, min, max, step) {
   if (position <= 0) return min;
   if (position >= 1000) return max;
   const low = Math.log10(min);
@@ -45,14 +42,15 @@ export function logValue(position, min, max, step) {
     value = Number(value.toPrecision(4));
   }
   return Math.min(max, Math.max(min, value));
-}
+}`;
 
 // ---------------------------------------------------------------------------
-// Views. Each is a function of anywidget's `{ model, el }`; see the note at
-// the top about what they may refer to.
+// Views. Each RENDER_ source is a function of anywidget's `{ model, el }`,
+// which may use only the helpers its VIEWS entry names, and FIELD. They
+// are template literals: escape a backquote, a backslash or `${`.
 
 /** The label, the shared root and the label text; returns what a view needs. */
-function field(el, kind) {
+const FIELD = `function field(el, kind) {
   const doc = el.ownerDocument;
   const root = doc.createElement("label");
   root.className = "cdpk-control cdpk-" + kind;
@@ -61,19 +59,19 @@ function field(el, kind) {
   root.append(text);
   el.append(root);
   return { doc, root, text };
-}
+}`;
 
-/** Deep equality of JSON values: object key order doesn't matter. */
-function jsonEqual(a, b) {
+/** Deep equality of JSON values: object key order doesn't matter. The kernel has its own copy, `jsonEqual` below. */
+const JSON_EQUAL = `function jsonEqual(a, b) {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
   return keys.every((key) => Object.hasOwn(b, key) && jsonEqual(a[key], b[key]));
-}
+}`;
 
-function renderSlider({ model, el }) {
+const RENDER_SLIDER = `function renderSlider({ model, el }) {
   const { doc, root, text } = field(el, "slider");
   const input = doc.createElement("input");
   input.type = "range";
@@ -117,14 +115,14 @@ function renderSlider({ model, el }) {
   return () => {
     for (const key of keys) model.off("change:" + key, sync);
   };
-}
+}`;
 
 /** An option as `{ label, value }`: a plain string is its own label and value. */
-function optionItem(option) {
+const OPTION_ITEM = `function optionItem(option) {
   return typeof option === "string" ? { label: option, value: option } : option;
-}
+}`;
 
-function renderDropdown({ model, el }) {
+const RENDER_DROPDOWN = `function renderDropdown({ model, el }) {
   const { doc, root, text } = field(el, "dropdown");
   const select = doc.createElement("select");
   root.append(select);
@@ -155,9 +153,9 @@ function renderDropdown({ model, el }) {
   return () => {
     for (const key of keys) model.off("change:" + key, sync);
   };
-}
+}`;
 
-function renderCheckbox({ model, el }) {
+const RENDER_CHECKBOX = `function renderCheckbox({ model, el }) {
   const { doc, root, text } = field(el, "checkbox");
   const input = doc.createElement("input");
   input.type = "checkbox";
@@ -178,9 +176,9 @@ function renderCheckbox({ model, el }) {
   return () => {
     for (const key of keys) model.off("change:" + key, sync);
   };
-}
+}`;
 
-function renderColor({ model, el }) {
+const RENDER_COLOR = `function renderColor({ model, el }) {
   const { doc, root, text } = field(el, "color");
   const input = doc.createElement("input");
   input.type = "color";
@@ -206,9 +204,9 @@ function renderColor({ model, el }) {
   return () => {
     for (const key of keys) model.off("change:" + key, sync);
   };
-}
+}`;
 
-function renderText({ model, el }) {
+const RENDER_TEXT = `function renderText({ model, el }) {
   const { doc, root, text } = field(el, "text");
   const input = doc.createElement("input");
   input.type = "text";
@@ -227,7 +225,7 @@ function renderText({ model, el }) {
     model.set("value", input.value);
     model.save_changes();
   };
-  // "change" fires on blur and, in a text field, on Enter; `continuous`
+  // "change" fires on blur and, in a text field, on Enter; \`continuous\`
   // also sends on every keystroke.
   input.addEventListener("change", send);
   input.addEventListener("input", () => {
@@ -243,11 +241,11 @@ function renderText({ model, el }) {
   return () => {
     for (const key of keys) model.off("change:" + key, sync);
   };
-}
+}`;
 
-/** The view module source for a render function and the helpers it uses. */
-function viewModule(render, ...helpers) {
-  return [field, ...helpers, render].map((fn) => fn.toString()).join("\n") + `\nexport default { render: ${render.name} };\n`;
+/** The view module that renders with the function named `render`, from the source of it and its helpers. */
+function viewModule(render, ...sources) {
+  return [FIELD, ...sources].join("\n") + `\nexport default { render: ${render} };\n`;
 }
 
 // Colors come from the page (`inherit`, `currentColor`), so the controls
@@ -280,15 +278,25 @@ const CSS = `
 
 /** The view modules, by control. Exported for tests. */
 export const VIEWS = {
-  slider: viewModule(renderSlider, logPosition, logValue),
-  dropdown: viewModule(renderDropdown, jsonEqual, optionItem),
-  checkbox: viewModule(renderCheckbox),
-  color: viewModule(renderColor),
-  text: viewModule(renderText),
+  slider: viewModule("renderSlider", LOG_POSITION, LOG_VALUE, RENDER_SLIDER),
+  dropdown: viewModule("renderDropdown", JSON_EQUAL, OPTION_ITEM, RENDER_DROPDOWN),
+  checkbox: viewModule("renderCheckbox", RENDER_CHECKBOX),
+  color: viewModule("renderColor", RENDER_COLOR),
+  text: viewModule("renderText", RENDER_TEXT),
 };
 
 // ---------------------------------------------------------------------------
 // Options
+
+/** Deep equality of JSON values, as the dropdown's view compares them (JSON_EQUAL). */
+function jsonEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => Object.hasOwn(b, key) && jsonEqual(a[key], b[key]));
+}
 
 function fail(Type, control, message) {
   throw new Type(`jupyter.controls.${control}: ${message}`);

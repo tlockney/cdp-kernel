@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { createComms } from "../runtime/comm.mjs";
 import { createWidgetFactory } from "../runtime/widget.mjs";
 import { $display, createJupyter } from "../runtime/display.mjs";
-import { createControls, LOG_POSITIONS, logPosition, logValue, VIEWS } from "../runtime/controls.mjs";
+import { createControls, VIEWS } from "../runtime/controls.mjs";
 
 interface Sent {
   msgType: string;
@@ -27,6 +29,9 @@ function harness() {
     comms.dispatch("comm_msg", { comm_id: id, data: { method: "update", state, buffer_paths: [] } }, {}, []);
   return { sent, controls, displayed, frontendUpdate };
 }
+
+/** Imports an ES module from its source, as anywidget's frontends do. */
+const importSource = (source: string) => import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 
 const openState = (sent: Sent[], index = 0) => sent[index].content.data.state as Record<string, unknown>;
 const own = (state: Record<string, unknown>) =>
@@ -173,8 +178,13 @@ test("a view's update changes get(value) and fires change:value with the previou
 
 // ---- the log mapping ------------------------------------------------------
 
+// The view's own helpers, from the module the frontend gets.
+const { logPosition, logValue } = await importSource(VIEWS.slider + "export { logPosition, logValue };\n") as {
+  logPosition(value: number, min: number, max: number): number;
+  logValue(position: number, min: number, max: number, step?: number | null): number;
+};
+
 test("log mapping: endpoints, decades, round trip", () => {
-  assert.equal(LOG_POSITIONS, 1000);
   assert.equal(logValue(0, 0.0001, 1), 0.0001);
   assert.equal(logValue(1000, 0.0001, 1), 1);
   assert.equal(logValue(500, 0.0001, 1), 0.01);
@@ -323,7 +333,7 @@ async function mount(name: ControlName, options: object) {
   (controls as unknown as Record<string, (o: object) => unknown>)[name](options);
   const state = openState(sent);
   const esm = String(state._esm);
-  const view = (await import("data:text/javascript;base64," + Buffer.from(esm).toString("base64"))).default;
+  const view = (await importSource(esm)).default;
   const model = new FakeModel(own(state));
   const doc = { createElement: (tag: string) => new FakeElement(tag, doc) };
   const el = new FakeElement("div", doc);
@@ -335,6 +345,18 @@ test("the views are the modules sent to the frontend", () => {
   for (const name of ["slider", "dropdown", "checkbox", "color", "text"] as const) {
     assert.match(VIEWS[name], /export default \{ render: render/);
     assert.doesNotMatch(VIEWS[name], /\$\{/);
+  }
+});
+
+test("the views survive a minified bundle of the kernel (#609)", async () => {
+  // esbuild only renames functions here; Ganymede's build (Vite 8) also drops
+  // the names of the render functions. Equal source rules out both.
+  const entry = fileURLToPath(new URL("../runtime/controls.mjs", import.meta.url));
+  const { outputFiles } = await build({ entryPoints: [entry], bundle: true, minify: true, format: "esm", write: false });
+  const minified = (await importSource(outputFiles[0].text)).VIEWS as typeof VIEWS;
+  assert.deepEqual(minified, VIEWS);
+  for (const [name, source] of Object.entries(minified)) {
+    assert.equal(typeof (await importSource(source)).default.render, "function", name);
   }
 });
 
