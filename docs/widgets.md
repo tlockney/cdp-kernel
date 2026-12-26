@@ -285,7 +285,10 @@ a cell awaits, and listeners of different widgets can interleave at each
 `await`: guard state they share.
 `console.log` output from a listener isn't shown under any cell (JupyterLab
 puts it in its log console), so show results through the widget's state,
-as here.
+as here. Output printed later, with no cell or listener running (from a
+timer, say), shows under the last cell run. The kernel can't tell what
+printed a line, so what a timer prints while a listener runs counts as the
+listener's.
 
 ## The kernel updates the view while a cell runs
 

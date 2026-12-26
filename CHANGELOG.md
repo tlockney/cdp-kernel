@@ -14,6 +14,10 @@ Issue and pull request numbers refer to
   (`cdp-kernel install --runtime workerd`), and clear an old celld kernel
   with `cdp-kernel uninstall cdp-celld`
   ([#584](https://github.com/tlockney/cdp-kernel/issues/584)).
+- Output printed when nothing is running, such as from a timer or an event
+  listener, shows under the last cell that wasn't silent. It was lost when a
+  comm message (a widget's) or a silent request had come after that cell
+  ([tlockney/ganymede#1266](https://github.com/tlockney/ganymede/issues/1266)).
 
 ## 0.20.1 (2026-12-26)
 
