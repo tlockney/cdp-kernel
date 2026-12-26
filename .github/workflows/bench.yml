@@ -28,10 +28,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.x # docs/install.md names the tested Bun
-      # celld isn't on npm: the pinned release, checked against its
-      # SHA-256, into ~/.local/bin, where the kernel looks first (#25).
-      - name: celld
-        run: scripts/install-celld.sh
       - run: npm ci
       - run: npm run bench -- --json "$RUNNER_TEMP/bench.json"
         timeout-minutes: 20

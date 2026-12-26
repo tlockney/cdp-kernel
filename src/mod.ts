@@ -2,7 +2,7 @@
  * cdp-kernel: a Jupyter kernel for TypeScript and JavaScript, extracted from
  * Deno's, that runs notebooks on several JavaScript runtimes. The kernel host
  * runs on Node or Deno; cells run in a separate target runtime: Node or Deno
- * over the Chrome DevTools Protocol, or Bun, workerd and celld, which
+ * over the Chrome DevTools Protocol, or Bun and workerd, which
  * evaluate cells in-process.
  *
  * Most people want the CLI (`cdp-kernel install`). This module exposes

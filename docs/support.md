@@ -21,7 +21,6 @@ tested on Linux only.
 | Target: Deno | The latest Deno 2 minor release | latest 2.x |
 | Target: Bun | The latest Bun minor release | 1.4 |
 | Target: workerd | The version CI pins | 2026-10-15 |
-| Target: celld (deprecated, to be removed: [#584](https://github.com/tlockney/cdp-kernel/issues/584)) | The version CI pins | 0.6.2 |
 | Target: browser | Chromium, WebKit and Firefox, as the Playwright version CI pins ships them | Playwright 1.64.1 |
 
 How support follows the runtimes' own releases:
@@ -38,10 +37,9 @@ How support follows the runtimes' own releases:
   tested in the three engines Playwright ships, headless, on Linux. Safari
   itself and WebKit in an app's WKWebView, where the Ganymede apps run
   it, aren't tested in CI. A bug found there is still a cdp-kernel bug.
-- **workerd and celld** are pinned in CI (celld is deprecated and will be
-  removed, [#584](https://github.com/tlockney/cdp-kernel/issues/584)), because each new release can
-  change the behaviour the kernel relies on. The pin moves forward when
-  someone tests a newer release; the version in the table is the one
+- **workerd** is pinned in CI, because each new release can change the
+  behaviour the kernel relies on. The pin moves forward when someone tests
+  a newer release; the version in the table is the one
   [Install › Target runtimes](install.md#target-runtimes) names.
 
 Several things the kernel depends on were found by probing each runtime

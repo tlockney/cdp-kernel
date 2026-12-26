@@ -11,7 +11,7 @@ pipe, and cells are evaluated inside Bun by a small evaluator.
 
 The code is in `src/bun-target.ts` (the host side, `BunTarget`),
 `runtime/bun-channel.mjs` (the pipe, in Bun) and `runtime/evaluator.mjs`
-(the evaluator, shared with [workerd and celld](integration-workers.md)).
+(the evaluator, shared with [workerd](integration-workers.md)).
 For what all runtimes share, start with
 [Runtime integrations](integrations.md).
 

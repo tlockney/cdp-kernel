@@ -48,7 +48,6 @@ the processes it runs.
   - Bun: a pipe inherited from the host.
   - workerd: a Unix socket in a private temporary directory, plus a
     per-launch token.
-  - celld: a loopback WebSocket with a per-launch token.
 
 ### In scope
 
@@ -66,13 +65,13 @@ the processes it runs.
 - Anything a cell does when it runs. Deno targets run with
   `--allow-all`, and Node and Bun have no permission system on by
   default, so cells on those runtimes have your user's access. workerd
-  and celld restrict what a cell can reach, but the kernel doesn't treat
-  that as a security boundary.
+  restricts what a cell can reach, but the kernel doesn't treat that as a
+  security boundary.
 - Packages a notebook imports (`npm:`, `jsr:`, URLs). The kernel installs
   what the notebook names.
 - Exposing the kernel's ports to a network yourself (a connection file
   with a public `ip`, port forwarding). Use the Jupyter server's own
   authentication and TLS for remote access.
-- Vulnerabilities in Node, Deno, Bun, workerd, celld or Jupyter
+- Vulnerabilities in Node, Deno, Bun, workerd or Jupyter
   themselves. Report those to their projects; tell us if cdp-kernel needs
   to change because of one.

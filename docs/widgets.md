@@ -7,7 +7,7 @@ in the kernel and the button updates. Ordinary output is a one-way
 snapshot; a widget is live.
 
 `deno jupyter` has no widgets. cdp-kernel supports them on every runtime
-(Node, Deno, Bun, workerd and celld) through `jupyter.widget`, which
+(Node, Deno, Bun and workerd) through `jupyter.widget`, which
 follows the [anywidget](https://anywidget.dev) format: you write the view
 as a small JavaScript module, and the kernel and the frontend keep a shared
 state object in sync.
@@ -558,7 +558,7 @@ const fancy = jupyter.widget({
 });
 ```
 
-workerd and celld have no file system, so there the module has to be a
+workerd has no file system, so there the module has to be a
 string in the notebook.
 
 ## The kernel's widget API

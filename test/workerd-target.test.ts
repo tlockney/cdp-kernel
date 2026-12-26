@@ -244,6 +244,17 @@ test("I/O objects and pending work carry over between cells: one session", { ski
   assert.ok(events.some((e) => "stream" in e && e.text === "later\n"), "a timer outlives its cell");
 });
 
+test("a timer callback that rejects with a primitive is reported once", { skip }, async (t) => {
+  const { events, run } = await launch(t);
+  await run("setTimeout(async () => { throw 'late'; }, 1)");
+  await new Promise((r) => setTimeout(r, 300));
+  // The next reply follows anything the worker sent before it.
+  await run("0");
+  const reports = events.flatMap((e) => "stream" in e && e.text.startsWith("Uncaught (in promise)") ? [e.text] : []);
+  assert.equal(reports.length, 1, reports.join(""));
+  assert.match(reports[0], /late/);
+});
+
 test("a cell waiting on nothing is interrupted in place", { skip }, async (t) => {
   const { target, run } = await launch(t);
   await run("globalThis.kept = 1");
@@ -396,6 +407,7 @@ test("a driver message that isn't JSON stops the target instead of throwing out 
   let stopped = false;
   const host: WorkerHost = {
     runtime: "workerd test",
+    pids: [],
     channel: {
       // Answers the info request the target opens with.
       send: (text) => queueMicrotask(() => deliver(JSON.stringify({ kind: "reply", id: JSON.parse(text).id, v8: "1" }))),
@@ -407,7 +419,7 @@ test("a driver message that isn't JSON stops the target instead of throwing out 
     onExit: () => {},
   };
   const events: TargetEvents = { stream: () => {}, message: () => {}, exit: () => {} };
-  await WorkerdTarget.open(host, tmpdir(), events, "workerd");
+  await WorkerdTarget.open(host, tmpdir(), events);
   assert.doesNotThrow(() => deliver("not json"));
   assert.equal(stopped, true, "the runtime was stopped");
 });

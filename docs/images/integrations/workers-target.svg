@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 18 844 365" width="844" height="365" role="img" aria-label="workerd and celld targets: the host bundles imports and talks to a driver Worker over one WebSocket session">
-  <title>workerd and celld targets: the host bundles imports and talks to a driver Worker over one WebSocket session</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 18 844 365" width="844" height="365" role="img" aria-label="workerd target: the host bundles imports and talks to a driver Worker over one WebSocket session">
+  <title>workerd target: the host bundles imports and talks to a driver Worker over one WebSocket session</title>
   <style>
     .bg { fill: #ffffff; }
     .box { fill: #f6f7f9; stroke: #9aa3ad; stroke-width: 1.2; }
@@ -59,33 +59,27 @@
   <text class="s" x="616" y="163">accept a WebSocketPair session</text>
   <text class="s" x="616" y="193">Every request runs in that one</text>
   <text class="s" x="616" y="210">request's I/O context</text>
-  <text class="s" x="616" y="240">Cells: UNSAFE.eval on workerd,</text>
-  <text class="s" x="616" y="257">plain eval on celld</text>
-  <text class="s" x="616" y="287">Imports: the host's bundles,</text>
-  <text class="s" x="616" y="304">or node:, cloudflare:, workerd:</text>
-  <text class="s" x="616" y="334">env = bindings,</text>
-  <text class="s" x="616" y="351">worker = the project's export</text>
+  <text class="s" x="616" y="240">Cells run with UNSAFE.eval</text>
+  <text class="s" x="616" y="270">Imports: the host's bundles,</text>
+  <text class="s" x="616" y="287">or node:, cloudflare:, workerd:</text>
+  <text class="s" x="616" y="317">env = bindings,</text>
+  <text class="s" x="616" y="334">worker = the project's export</text>
   <!-- Session -->
   <line class="ln" x1="235" y1="104" x2="600" y2="104" marker-start="url(#a)" marker-end="url(#a)"/>
   <text class="lm" x="420" y="94" text-anchor="middle">{id, op: eval, code, modules}</text>
   <text class="lm" x="420" y="122" text-anchor="middle">{kind: reply | stream | iopub}</text>
 
   <!-- Hosts -->
-  <text class="l" x="425" y="160" text-anchor="middle">the session runs through one of:</text>
-  <rect class="inner" x="310" y="170" width="230" height="58" rx="4"/>
-  <text class="m" x="425" y="192" text-anchor="middle">workerd serve</text>
-  <text class="l" x="425" y="212" text-anchor="middle">Unix socket in a 0700 temp dir</text>
-  <rect class="inner" x="310" y="240" width="230" height="58" rx="4"/>
-  <text class="m" x="425" y="262" text-anchor="middle">the project's Miniflare</text>
-  <text class="l" x="425" y="282" text-anchor="middle">wrangler project; dispatchFetch</text>
-  <rect class="inner" x="310" y="310" width="230" height="58" rx="4"/>
-  <text class="m" x="425" y="332" text-anchor="middle">celld dev --no-watch</text>
-  <text class="l" x="425" y="352" text-anchor="middle">loopback TCP port</text>
-  <path class="ln" d="M235,302 L310,199" marker-end="url(#a)"/>
-  <path class="ln" d="M235,302 L310,269" marker-end="url(#a)"/>
-  <path class="ln" d="M235,302 L310,339" marker-end="url(#a)"/>
-  <line class="ln" x1="540" y1="199" x2="600" y2="199" marker-end="url(#a)"/>
-  <line class="ln" x1="540" y1="269" x2="600" y2="269" marker-end="url(#a)"/>
-  <line class="ln" x1="540" y1="339" x2="600" y2="339" marker-end="url(#a)"/>
+  <text class="l" x="425" y="180" text-anchor="middle">the session runs through one of:</text>
+  <rect class="inner" x="310" y="195" width="230" height="58" rx="4"/>
+  <text class="m" x="425" y="217" text-anchor="middle">workerd serve</text>
+  <text class="l" x="425" y="237" text-anchor="middle">Unix socket in a 0700 temp dir</text>
+  <rect class="inner" x="310" y="285" width="230" height="58" rx="4"/>
+  <text class="m" x="425" y="307" text-anchor="middle">the project's Miniflare</text>
+  <text class="l" x="425" y="327" text-anchor="middle">wrangler project; dispatchFetch</text>
+  <path class="ln" d="M235,302 L310,224" marker-end="url(#a)"/>
+  <path class="ln" d="M235,302 L310,314" marker-end="url(#a)"/>
+  <line class="ln" x1="540" y1="224" x2="600" y2="224" marker-end="url(#a)"/>
+  <line class="ln" x1="540" y1="314" x2="600" y2="314" marker-end="url(#a)"/>
 
 </svg>

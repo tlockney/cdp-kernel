@@ -10,7 +10,6 @@ import { type RuntimeName, Target } from "./target.ts";
 import { BunTarget } from "./bun-target.ts";
 import { Debugger } from "./debugger.ts";
 import { WorkerdTarget } from "./workerd-target.ts";
-import { CELLD_DEPRECATION, launchCelld } from "./celld-target.ts";
 import type { TypeStripper, TypeStripperName } from "./transform.ts";
 import { type DenoProject, loadDenoProject } from "./deno-config.ts";
 import { LanguageService, type WorkerOptions } from "./language-service.ts";
@@ -19,6 +18,7 @@ import { findWranglerConfig } from "./workers-project.ts";
 import { cacheRoot, VERSION } from "./package.ts";
 import { watchParent } from "./parent.ts";
 import { KernelCore } from "./kernel-core.ts";
+import { isRuntime, runtimeError } from "./target-api.ts";
 import { ZmqChannels } from "./zmq-channels.ts";
 import { UsageMeter } from "./usage.ts";
 import { crashReporter, reportUncaught } from "./crash-reports.ts";
@@ -117,8 +117,7 @@ function languageServiceOptions(
       return { ...base, npmCache: null, deno: { config: project?.configPath ?? null }, denoTypes: true };
     case "bun":
       return { ...base, npmCache: "bun", typePackages: [{ name: "@types/bun", range: "1" }] };
-    case "workerd":
-    case "celld": {
+    case "workerd": {
       // A Workers project's own types (`wrangler types`) know its bindings.
       const config = findWranglerConfig(notebookDir);
       const generated = config === null ? null : join(dirname(config), "worker-configuration.d.ts");
@@ -163,6 +162,8 @@ export class Kernel {
       preload?: readonly string[];
     } = {},
   ) {
+    // A JavaScript caller can pass any string, which would otherwise run as Node (#584).
+    if (!isRuntime(runtime)) throw new Error(runtimeError(runtime));
     const notebookDir = options.notebookDir ?? process.cwd();
     let warning: string | null = null;
     let project: DenoProject | null = null;
@@ -177,12 +178,6 @@ export class Kernel {
         warning = `${reason}; running without the project config`;
         log(warning);
       }
-    }
-    // The celld target is deprecated (#583). Deno and celld are exclusive,
-    // but don't replace a warning another branch set.
-    if (runtime === "celld") {
-      warning ??= CELLD_DEPRECATION;
-      log(CELLD_DEPRECATION);
     }
     const denoCompat = options.denoCompat ?? false;
     const usage = new UsageMeter();
@@ -206,7 +201,6 @@ export class Kernel {
       launchTarget(events) {
         if (runtime === "bun") return BunTarget.launch(events);
         if (runtime === "workerd") return WorkerdTarget.launch(events);
-        if (runtime === "celld") return launchCelld(events);
         return Target.launch(runtime, events, { denoCompat, denoConfig: project?.configPath, preload: options.preload });
       },
       typeStrip: options.typeStrip,
@@ -216,7 +210,7 @@ export class Kernel {
       createDebugger: runtime === "node" || runtime === "deno"
         ? (publish, transformOptions) => new Debugger(publish, transformOptions)
         : undefined,
-      variableInspector: runtime === "bun" || runtime === "workerd" || runtime === "celld",
+      variableInspector: runtime === "bun" || runtime === "workerd",
       usage: (target) => usage.reply(target),
       readSource,
       kernelFiles: kernelFiles(),

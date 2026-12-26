@@ -1,6 +1,6 @@
 // jupyter.version and jupyter.runtime on each target a test can launch
-// (#531). The browser target is covered by test/browser.test.ts, celld's
-// config by test/celld-target.test.ts, and test/e2e.py runs every variant.
+// (#531). The browser target is covered by test/browser.test.ts, and
+// test/e2e.py runs every variant.
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";

@@ -18,7 +18,7 @@ from nbclient import NotebookClient
 from jupyter_client.kernelspec import KernelSpecManager
 from jupyter_client.manager import start_new_kernel
 
-EXPECTED = {"cdp-node", "cdp-deno", "cdp-node-deno", "cdp-bun", "cdp-workerd", "cdp-celld"}
+EXPECTED = {"cdp-node", "cdp-deno", "cdp-node-deno", "cdp-bun", "cdp-workerd"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE = 'const answer: number = 6 * 7;\nconsole.log("hello");\nanswer'
 
@@ -26,16 +26,12 @@ CODE = 'const answer: number = 6 * 7;\nconsole.log("hello");\nanswer'
 def run(name):
     km, kc = start_new_kernel(kernel_name=name, startup_timeout=120)
     try:
-        stdout, stderr, result = "", "", None
+        stdout, result = "", None
 
         def on_output(msg):
-            nonlocal stdout, stderr, result
-            if msg["msg_type"] == "stream":
-                # The celld kernel's first cell also warns on stderr (#583).
-                if msg["content"]["name"] == "stderr":
-                    stderr += msg["content"]["text"]
-                else:
-                    stdout += msg["content"]["text"]
+            nonlocal stdout, result
+            if msg["msg_type"] == "stream" and msg["content"]["name"] == "stdout":
+                stdout += msg["content"]["text"]
             elif msg["msg_type"] == "execute_result":
                 result = ANSI.sub("", msg["content"]["data"].get("text/plain", ""))
 
@@ -43,8 +39,6 @@ def run(name):
         status = reply["content"]["status"]
         if status != "ok" or stdout.strip() != "hello" or result != "42":
             raise AssertionError(f"status={status} stdout={stdout!r} result={result!r} reply={reply['content']}")
-        if name == "cdp-celld" and "deprecated" not in stderr:
-            raise AssertionError(f"stderr={stderr!r}")
     finally:
         kc.stop_channels()
         km.shutdown_kernel(now=True)

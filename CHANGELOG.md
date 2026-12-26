@@ -9,6 +9,14 @@ Issue and pull request numbers refer to
 - `jupyter.chart` summaries name a `Plot.hexagon` mark "hexagon", not
   "dot", and give a binned Vega-Lite field's range, not its count of distinct
   values ([#602](https://github.com/tlockney/cdp-kernel/issues/602)).
+- **Breaking:** the celld target, deprecated in 0.20.0, is removed, as
+  celld has been archived upstream. `install --runtime celld` and
+  `kernel --runtime celld` exit with a message naming workerd.
+  `RuntimeName` no longer includes "celld", and the library's `Kernel`
+  rejects it, as it does any unknown runtime. Use workerd
+  (`cdp-kernel install --runtime workerd`), and clear an old celld kernel
+  with `cdp-kernel uninstall cdp-celld`
+  ([#584](https://github.com/tlockney/cdp-kernel/issues/584)).
 
 ## 0.20.1 (2026-12-26)
 

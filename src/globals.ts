@@ -44,7 +44,7 @@ declare global {
    * @returns The typed text, `defaultValue` for an empty answer, or `null`
    *   when nothing can answer (the frontend allows no input, as in
    *   `nbconvert --execute`).
-   * @availability On workerd and celld it always returns `null`.
+   * @availability On workerd it always returns `null`.
    * @example
    * ```ts
    * const name = prompt("What's your name?", "world");
@@ -64,7 +64,7 @@ declare global {
    * @param message The question. Default `"Confirm"`.
    * @returns `true` only for `y` or `Y`; `false` otherwise, and when
    *   nothing can answer.
-   * @availability On workerd and celld it always returns `false`.
+   * @availability On workerd it always returns `false`.
    * @example
    * ```ts
    * if (confirm("Delete the cache?")) console.log("deleting");

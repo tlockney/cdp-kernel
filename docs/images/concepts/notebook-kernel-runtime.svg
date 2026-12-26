@@ -93,16 +93,14 @@
   <text class="t" x="760" y="44" text-anchor="middle">Target runtime</text>
   <text class="s" x="760" y="62" text-anchor="middle">a separate process;</text>
   <text class="s" x="760" y="78" text-anchor="middle">your cells run here</text>
-  <rect class="inner" x="696" y="96" width="128" height="26" rx="13"/>
-  <text class="m" x="760" y="113" text-anchor="middle">Node</text>
-  <rect class="inner" x="696" y="130" width="128" height="26" rx="13"/>
-  <text class="m" x="760" y="147" text-anchor="middle">Deno</text>
-  <rect class="inner" x="696" y="164" width="128" height="26" rx="13"/>
-  <text class="m" x="760" y="181" text-anchor="middle">Bun</text>
-  <rect class="inner" x="696" y="198" width="128" height="26" rx="13"/>
-  <text class="m" x="760" y="215" text-anchor="middle">workerd</text>
-  <rect class="inner" x="696" y="232" width="128" height="26" rx="13"/>
-  <text class="m" x="760" y="249" text-anchor="middle">celld</text>
+  <rect class="inner" x="696" y="100" width="128" height="26" rx="13"/>
+  <text class="m" x="760" y="117" text-anchor="middle">Node</text>
+  <rect class="inner" x="696" y="140" width="128" height="26" rx="13"/>
+  <text class="m" x="760" y="157" text-anchor="middle">Deno</text>
+  <rect class="inner" x="696" y="180" width="128" height="26" rx="13"/>
+  <text class="m" x="760" y="197" text-anchor="middle">Bun</text>
+  <rect class="inner" x="696" y="220" width="128" height="26" rx="13"/>
+  <text class="m" x="760" y="237" text-anchor="middle">workerd</text>
   <text class="l" x="760" y="272" text-anchor="middle">the one you picked; if it</text>
   <text class="l" x="760" y="286" text-anchor="middle">exits, the host starts</text>
   <text class="l" x="760" y="300" text-anchor="middle">a new one</text>

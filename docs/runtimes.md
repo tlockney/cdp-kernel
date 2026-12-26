@@ -15,10 +15,9 @@ page covers what differs.
 | `cdp-node-deno` | Node with a `Deno` namespace | Running a notebook written for Deno on Node. |
 | `cdp-bun` | Bun | Bun's APIs and its fast package installs. |
 | `cdp-workerd` | workerd | Trying Cloudflare Workers code and a Workers project's bindings. |
-| `cdp-celld` | celld | Deprecated: use `cdp-workerd`. Workers and Durable Objects on celld, with a project's bindings. |
 | none: an npm export | A browser | Running cells in a page, with no server or Jupyter install ([The browser](integration-browser.md)). |
 
-| | Node, Deno | Bun | workerd, celld |
+| | Node, Deno | Bun | workerd |
 |---|---|---|---|
 | [Debugger](debugger.md) | yes | no | no |
 | Variable inspector | yes (with read-only eval) | yes (read-only) | yes (read-only) |
@@ -123,29 +122,6 @@ match its versions; Miniflare 4 and 5 both work. The project's `main` is
 bundled with esbuild, not wrangler's build, so custom `build` commands,
 `alias` and module `rules` aren't applied.
 
-## celld
-
-> [!WARNING]
-> **Deprecated.** celld has been archived upstream, and the celld target
-> will be removed in a future release
-> ([#584](https://github.com/tlockney/cdp-kernel/issues/584)). Use
-> [workerd](#workerd) instead: `cdp-kernel install --runtime workerd`
-> runs Workers and Durable Objects, and a Workers project's bindings
-> through its wrangler config ([Workers projects](#workers-projects)).
-> `cdp-celld` kernels keep working until then. Installing one and its
-> first cell print a deprecation warning.
-
-[celld](https://github.com/denoland/celld) runs Workers and Durable
-Objects on your own storage. Cells behave as on workerd.
-
-In a project (a `wrangler.jsonc` or `wrangler.json` at or above the
-notebook; celld rejects `wrangler.toml`), the kernel copies the project's
-compatibility settings and bindings: vars, KV, D1, R2, Durable Objects
-and their `migrations`, Queues, Workflows, services and Worker Loaders. `env` and `worker` then
-work as on workerd. State stays in `.celld/cdp-kernel` across kernels,
-beside `celld dev`'s own `.celld/dev`. `assets`, `triggers`, `containers`
-and `.dev.vars` aren't copied.
-
 ## Startup and latency
 
 Medians from `npm run bench` (`test/bench.py`): five fresh kernels per
@@ -158,11 +134,10 @@ columns.
 | Deno | 209 ms | 307 ms | 9 ms | 8 ms | 18 ms | 15 ms |
 | Bun | 215 ms | 262 ms | 3 ms | 3 ms | 8 ms | 553 ms (restarts) |
 | workerd | 268 ms | 314 ms | 3 ms | 3 ms | 19 ms | 582 ms (restarts) |
-| celld | 297 ms | 382 ms | 4 ms | 3 ms | 14 ms | 686 ms (restarts) |
 
 Measured on 2026-10-18 on Linux x86_64, a 4-core Intel Xeon at 2.10 GHz,
-with Node 26.12.0 as the host and Node target, Deno 2.9.6, Bun 1.4.2,
-workerd 2026-10-15 and celld 0.6.2.
+with Node 26.12.0 as the host and Node target, Deno 2.9.6, Bun 1.4.2 and
+workerd 2026-10-15.
 
 - **Launch to `kernel_info_reply`** is the host process starting. The
   kernel answers before it starts the target, so this is the same for
@@ -175,7 +150,7 @@ workerd 2026-10-15 and celld 0.6.2.
 - **First `npm:` import** is the first import of `npm:is-odd` in a kernel,
   with the package already downloaded.
 - **Interrupt a busy cell** is from interrupting `while (true) {}` to the
-  next cell's reply. Bun, workerd and celld restart the target to stop it
+  next cell's reply. Bun and workerd restart the target to stop it
   (and lose the notebook's state); Node and Deno stop it in place.
 
 Your numbers will differ with the machine. The `Bench` workflow runs the
@@ -186,8 +161,8 @@ compare them as a trend.
 ## On a shared machine
 
 Cells run as you, with your full permissions: a notebook can read and
-write anything you can, on every runtime (workerd and celld included, since
-they serve a local driver rather than isolate the machine). Only open
+write anything you can, on every runtime (workerd included, since it
+serves a local driver rather than isolate the machine). Only open
 notebooks you trust, as with any Jupyter kernel.
 
 Each runtime is reached in a way other users on the machine can't use:
@@ -204,20 +179,19 @@ Each runtime is reached in a way other users on the machine can't use:
 - **Bun.** Over pipes between the two processes; there is no port.
 - **workerd.** Over a Unix socket in a directory only you can open, plus
   a random per-launch token.
-- **celld, and workerd in a Workers project.** Over a loopback TCP port,
-  which any local process can connect to, so a random per-launch token is
-  what keeps others out. celld's generated config, which holds the
-  token, is readable only by you.
+- **workerd in a Workers project.** Over a loopback TCP port, which any
+  local process can connect to, so a random per-launch token is what keeps
+  others out.
 
 Someone with your account, or root, can still reach all of these. The
 internals pages ([Node and Deno](integration-cdp.md),
-[workerd and celld](integration-workers.md)) give the details.
+[workerd](integration-workers.md)) give the details.
 
 ## How they work
 
 [Runtime integrations](integrations.md) explains how the kernel drives
 each runtime, with diagrams: [Node and Deno](integration-cdp.md) over the
 Chrome DevTools Protocol, [Bun](integration-bun.md) over a private pipe,
-[workerd and celld](integration-workers.md) through a driver Worker, and
+[workerd](integration-workers.md) through a driver Worker, and
 [the browser](integration-browser.md) through a module
 Worker in the page.

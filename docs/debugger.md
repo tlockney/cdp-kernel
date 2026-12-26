@@ -1,7 +1,7 @@
 # Debugger
 
 On Node and Deno kernels, JupyterLab's visual debugger works as it does
-for Python. Bun, workerd, celld and browser kernels don't run over an
+for Python. Bun, workerd and browser kernels don't run over an
 inspector, so they have no step debugger or breakpoints, though they still
 provide read-only variable inspection
 ([Without a debugger](#without-a-debugger)).
@@ -103,7 +103,7 @@ already holds (`src/debugger.ts`):
   `supportsVariablePaging`, `supportsVariableFilter`,
   `supportsVariableSort` and `supportsPureEvaluate` in `debugInfo` and
   `initialize`). On Node and Deno, inspector handles live in rotating CDP
-  object groups released on refresh. On Bun, workerd, celld and browser
+  object groups released on refresh. On Bun, workerd and browser
   targets, `runtime/evaluator.mjs` runs the same `runtime/variables.mjs`
   engine directly against user-defined `globalThis` properties (excluding
   baseline/preload/kernel globals), retaining a bounded 4-snapshot
@@ -124,7 +124,7 @@ covers how this fits with the rest of the CDP integration.
 
 ## Without a debugger
 
-Bun, workerd, celld and the browser run cells in the kernel's own
+Bun, workerd and the browser run cells in the kernel's own
 evaluator (`runtime/evaluator.mjs`), where every top-level declaration is
 a property of `globalThis`. There the kernel answers the requests a
 Variables panel sends, such as
@@ -145,7 +145,7 @@ pauses:
   would. `variableName` is a name or an `evaluateName` from `variables`
   (`a.b`, `a[0]`, `a["key"]`, `m.get("key")`), resolved without running
   getters or calls.
-- On Bun, workerd and celld the inspector won't traverse a Proxy, so its
+- On Bun and workerd the inspector won't traverse a Proxy, so its
   traps never run. A browser Worker can't tell a Proxy from its target,
   so there a Proxy (a Vue, MobX or Immer store, say) may run its
   `ownKeys`, `getOwnPropertyDescriptor` or `getPrototypeOf` traps. Its

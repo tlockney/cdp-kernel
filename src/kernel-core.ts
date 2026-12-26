@@ -895,7 +895,7 @@ export class KernelCore {
     // A frontend polls usage, and measuring can take a moment (`ps` on
     // macOS): answer it beside the queue, so an interrupt or shutdown
     // never waits behind a poll (#409). On single-threaded non-CDP targets
-    // (browser, bun, workerd, celld), a variable-inspector debug_request
+    // (browser, bun, workerd), a variable-inspector debug_request
     // queues behind a busy cell or blocking prompt(), so dispatch it beside
     // the control queue too so interrupt_request and shutdown_request are
     // never deadlocked (#559).
