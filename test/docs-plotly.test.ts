@@ -223,24 +223,39 @@ test("a root with no figure appends no script", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("a figure that fails to draw is left as it was, with no empty panel", async () => {
-  const drawPlotly = await fresh();
-  stubDocument(() => "load");
-  const els = [figureEl({ data: [] })];
+/** Draws `root` with a newPlot that throws, without the warning on the console. */
+async function drawFailing(drawPlotly: (root: ParentNode) => Promise<void>, root: ParentNode) {
   const original = plotly.newPlot;
   plotly.newPlot = async () => { throw new Error("bad figure"); };
   const warn = console.warn;
   console.warn = () => {};
   try {
-    await drawPlotly(rootOf(els));
+    await drawPlotly(root);
   } finally {
     plotly.newPlot = original;
     console.warn = warn;
   }
+}
+
+test("a figure that fails to draw is left as it was, with no empty panel", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  const els = [figureEl({ data: [] })];
+  await drawFailing(drawPlotly, rootOf(els));
   assert.ok(!els[0].classList.has("nb-plotly-drawn"), "not marked drawn, so the summary stays");
   assert.equal(els[0].children.length, 1, "a div was attached");
   assert.ok(els[0].children.every((c) => c.removed), "the inner div is removed");
   assert.deepEqual(purged, [els[0].children[0]], "the failed div is purged, so Plotly releases its resize handler");
+});
+
+test("a figure that failed to draw isn't purged again by the next draw", async () => {
+  const drawPlotly = await fresh();
+  stubDocument(() => "load");
+  const els = [figureEl({ data: [] })];
+  await drawFailing(drawPlotly, rootOf(els));
+  // The removed div is disconnected, so it'd be purged as gone if it were still listed.
+  await drawPlotly(rootOf(els));
+  assert.deepEqual(purged, [els[0].children[0]]);
 });
 
 test("a figure that left the page while plotly.js loaded isn't drawn", async () => {
